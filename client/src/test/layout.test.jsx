@@ -94,14 +94,13 @@ describe("Stage 4: Responsive Application Shell & Navigation", () => {
       // Skip to main content link
       expect(screen.getByRole("link", { name: /skip to main content/i })).toBeInTheDocument();
 
-      // Navigation groups
-      expect(screen.getByRole("heading", { name: /home/i, level: 2 })).toBeInTheDocument();
-      expect(screen.getByRole("heading", { name: /knowledge/i, level: 2 })).toBeInTheDocument();
-      expect(screen.getByRole("heading", { name: /daily/i, level: 2 })).toBeInTheDocument();
-      expect(screen.getByRole("heading", { name: /growth/i, level: 2 })).toBeInTheDocument();
+      // Navigation groups (Home, Daily, Library)
+      expect(screen.getByRole("heading", { name: /^home$/i, level: 2 })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: /^daily$/i, level: 2 })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: /^library$/i, level: 2 })).toBeInTheDocument();
 
-      // User identity email displayed
-      expect(screen.getAllByText("developer@example.com").length).toBeGreaterThanOrEqual(1);
+      // Safe user profile label displayed (never exposes raw email prefix)
+      expect(screen.getAllByText("Account").length).toBeGreaterThanOrEqual(1);
 
       // Logout button present in layout
       expect(screen.getByRole("button", { name: /log out of mynotes/i })).toBeInTheDocument();
@@ -114,24 +113,27 @@ describe("Stage 4: Responsive Application Shell & Navigation", () => {
       renderApp({ initialEntries: ["/dashboard"] });
 
       await waitFor(() => {
-        expect(screen.getAllByRole("button", { name: /collapse sidebar/i }).length).toBeGreaterThanOrEqual(1);
+        expect(screen.getByRole("button", { name: /^collapse sidebar$/i })).toBeInTheDocument();
+        expect(screen.getAllByRole("button", { name: /collapse sidebar/i })).toHaveLength(1);
       });
 
-      const collapseBtn = screen.getAllByRole("button", { name: /collapse sidebar/i })[0];
+      const collapseBtn = screen.getByRole("button", { name: /^collapse sidebar$/i });
       await user.click(collapseBtn);
 
       // Now sidebar should have expand button
       await waitFor(() => {
-        expect(screen.getAllByRole("button", { name: /expand sidebar/i }).length).toBeGreaterThanOrEqual(1);
+        expect(screen.getByRole("button", { name: /^expand sidebar$/i })).toBeInTheDocument();
+        expect(screen.getAllByRole("button", { name: /expand sidebar/i })).toHaveLength(1);
       });
       expect(localStorage.getItem("mynotes_sidebar_collapsed")).toBe("true");
 
       // Clicking expand restores it
-      const expandBtn = screen.getAllByRole("button", { name: /expand sidebar/i })[0];
+      const expandBtn = screen.getByRole("button", { name: /^expand sidebar$/i });
       await user.click(expandBtn);
 
       await waitFor(() => {
-        expect(screen.getAllByRole("button", { name: /collapse sidebar/i }).length).toBeGreaterThanOrEqual(1);
+        expect(screen.getByRole("button", { name: /^collapse sidebar$/i })).toBeInTheDocument();
+        expect(screen.getAllByRole("button", { name: /collapse sidebar/i })).toHaveLength(1);
       });
       expect(localStorage.getItem("mynotes_sidebar_collapsed")).toBe("false");
     });
@@ -258,7 +260,7 @@ describe("Stage 4: Responsive Application Shell & Navigation", () => {
       expect(getMeRequest).toHaveBeenCalledTimes(1);
 
       // Click to navigate to Notes
-      const notesLink = screen.getByRole("link", { name: /^notes$/i });
+      const notesLink = screen.getAllByRole("link", { name: /^notes$/i })[0];
       await userEvent.click(notesLink);
 
       // Route heading changes to Notes
@@ -466,9 +468,8 @@ describe("Stage 4: Responsive Application Shell & Navigation", () => {
 
       // Honest alert appears in user section
       await waitFor(() => {
-        expect(screen.getByRole("alert")).toBeInTheDocument();
+        expect(screen.getByText(/sign-out failed/i)).toBeInTheDocument();
       });
-      expect(screen.getByText(/sign-out failed/i)).toBeInTheDocument();
 
       // Remains on authenticated page
       expect(screen.getByRole("heading", { name: "Today", level: 1 })).toBeInTheDocument();

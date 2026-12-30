@@ -11,6 +11,9 @@ export const APPROVED_ROUTES = [
   "/documents",
   "/tasks",
   "/inbox",
+  "/calendar",
+  "/goals",
+  "/budget",
   "/workspaces",
   "/revision",
   "/journal",
@@ -53,7 +56,7 @@ export function safeReturnPath(pathname) {
 
 /**
  * Grouped navigation structure for desktop sidebar and mobile drawer.
- * Four groups: Home, Knowledge, Daily, Growth.
+ * Three clean groups: Home, Daily, Library.
  */
 export const NAV_GROUPS = [
   {
@@ -67,7 +70,37 @@ export const NAV_GROUPS = [
     ],
   },
   {
-    title: "Knowledge",
+    title: "Daily",
+    items: [
+      {
+        to: "/tasks",
+        label: "Tasks",
+        description: "Manage actionable to-dos, priorities, and daily task completion.",
+      },
+      {
+        to: "/calendar",
+        label: "Calendar",
+        description: "Unified monthly and daily view of habits, tasks, revisions, and goals.",
+      },
+      {
+        to: "/revision",
+        label: "Revision",
+        description: "Review and reinforce knowledge using spaced repetition cycles.",
+      },
+      {
+        to: "/goals",
+        label: "Goals",
+        description: "Plan and track monthly, weekly, and quarterly milestones.",
+      },
+      {
+        to: "/budget",
+        label: "Budget",
+        description: "Track monthly pocket money, daily safe spend, and expenses.",
+      },
+    ],
+  },
+  {
+    title: "Library",
     items: [
       {
         to: "/notes",
@@ -83,36 +116,6 @@ export const NAV_GROUPS = [
         to: "/documents",
         label: "Documents",
         description: "Store, organize, and reference essential source materials.",
-      },
-    ],
-  },
-  {
-    title: "Daily",
-    items: [
-      {
-        to: "/tasks",
-        label: "Tasks",
-        description: "Manage actionable to-dos, priorities, and daily task completion.",
-      },
-      {
-        to: "/inbox",
-        label: "Inbox",
-        description: "Quickly capture and triage incoming thoughts, links, and items.",
-      },
-    ],
-  },
-  {
-    title: "Growth",
-    items: [
-      {
-        to: "/workspaces",
-        label: "Workspaces",
-        description: "Organize your notes and resources into focused topical workspaces.",
-      },
-      {
-        to: "/revision",
-        label: "Revision & Doubts",
-        description: "Review and reinforce knowledge using spaced repetition cycles.",
       },
       {
         to: "/journal",
@@ -141,6 +144,12 @@ export function getRouteMetadata(pathname) {
   }
   if (pathname === "/trash") {
     return { title: "Trash", description: "View and restore soft-deleted notes." };
+  }
+  if (pathname === "/inbox") {
+    return { title: "Inbox", description: "Quickly capture and triage incoming thoughts, links, and items." };
+  }
+  if (pathname === "/workspaces") {
+    return { title: "Workspaces", description: "Organize your notes and resources into focused topical workspaces." };
   }
   if (pathname === "/revision") {
     return { title: "Revision", description: "Review and reinforce knowledge using spaced repetition cycles." };

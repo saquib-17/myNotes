@@ -447,12 +447,14 @@ describe('Tags REST API & Note Integration Tests (Isolated Seams)', () => {
       tagRepository: mockTagRepo,
       noteRepository: mockNoteRepo,
       requireAuthMiddleware: mockAuthMiddleware,
+      resolveWorkspace: async () => '00000000-0000-4000-8000-000000000001',
     });
 
     const notesRouter = createNotesRouter({
       noteRepository: mockNoteRepo,
       tagRepository: mockTagRepo,
       requireAuthMiddleware: mockAuthMiddleware,
+      resolveWorkspace: async () => '00000000-0000-4000-8000-000000000001',
     });
 
     app = createApp({

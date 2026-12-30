@@ -4,6 +4,8 @@ export const REVISION_ITEM_LIMITS = {
   MAX_TITLE_LENGTH: 200,
   MAX_DETAILS_LENGTH: 5000,
   MAX_SUBJECT_LENGTH: 80,
+  MAX_SOURCE_URL_LENGTH: 2048,
+  MAX_INTERVAL_DAYS: 365,
   ALLOWED_STATUSES: ['pending', 'revised'],
 };
 
@@ -114,6 +116,82 @@ export function validateRevisionStatus(status) {
   return normalized;
 }
 
+export function validateIntervalDays(intervalDays) {
+  if (intervalDays === undefined || intervalDays === null) {
+    return 3;
+  }
+  if (!Number.isInteger(intervalDays) || intervalDays < 1 || intervalDays > REVISION_ITEM_LIMITS.MAX_INTERVAL_DAYS) {
+    const err = new Error(`Interval days must be an integer between 1 and ${REVISION_ITEM_LIMITS.MAX_INTERVAL_DAYS}.`);
+    err.status = 400;
+    throw err;
+  }
+  return intervalDays;
+}
+
+export function validateReviewDate(dateStr) {
+  if (dateStr === undefined || dateStr === null || dateStr === '') {
+    return null;
+  }
+  if (typeof dateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    const err = new Error('Date must be in YYYY-MM-DD format.');
+    err.status = 400;
+    throw err;
+  }
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const parsed = new Date(Date.UTC(y, m - 1, d));
+  if (parsed.getUTCFullYear() !== y || parsed.getUTCMonth() !== m - 1 || parsed.getUTCDate() !== d) {
+    const err = new Error('Date must be a valid calendar date.');
+    err.status = 400;
+    throw err;
+  }
+  return dateStr;
+}
+
+export function validateSourceUrl(sourceUrl) {
+  if (sourceUrl === undefined || sourceUrl === null) {
+    return null;
+  }
+  if (typeof sourceUrl !== 'string') {
+    const err = new Error('Field "sourceUrl" must be a string.');
+    err.status = 400;
+    throw err;
+  }
+  const trimmed = sourceUrl.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  if (trimmed.length > REVISION_ITEM_LIMITS.MAX_SOURCE_URL_LENGTH) {
+    const err = new Error(`Source URL cannot exceed ${REVISION_ITEM_LIMITS.MAX_SOURCE_URL_LENGTH} characters.`);
+    err.status = 400;
+    throw err;
+  }
+  if (!/^https?:\/\//i.test(trimmed)) {
+    const err = new Error('Source URL must start with http:// or https://.');
+    err.status = 400;
+    throw err;
+  }
+  return trimmed;
+}
+
+export function getTodayUtcString() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function computeNextReviewDate(baseDateStr, intervalDays) {
+  const validBase = validateReviewDate(baseDateStr) || getTodayUtcString();
+  const validInterval = validateIntervalDays(intervalDays);
+  const [y, m, d] = validBase.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + validInterval));
+  return dt.toISOString().slice(0, 10);
+}
+
+function formatDateOnly(val) {
+  if (!val) return null;
+  if (typeof val === 'string') return val.slice(0, 10);
+  if (val instanceof Date && !isNaN(val.getTime())) return val.toISOString().slice(0, 10);
+  return null;
+}
+
 function mapRevisionItemRow(row) {
   if (!row) return null;
   return {
@@ -123,6 +201,11 @@ function mapRevisionItemRow(row) {
     details: row.details,
     subject: row.subject,
     status: row.status,
+    intervalDays: row.interval_days ?? 3,
+    nextReviewAt: formatDateOnly(row.next_review_at),
+    reviewCount: row.review_count ?? 0,
+    lastReviewedAt: row.last_reviewed_at ? row.last_reviewed_at.toISOString() : null,
+    sourceUrl: row.source_url || null,
     revisedAt: row.revised_at ? row.revised_at.toISOString() : null,
     createdAt: row.created_at ? row.created_at.toISOString() : null,
     updatedAt: row.updated_at ? row.updated_at.toISOString() : null,
@@ -139,12 +222,20 @@ export async function createRevisionItem({
   details = null,
   subject = null,
   status = 'pending',
+  intervalDays = 3,
+  nextReviewAt = undefined,
+  sourceUrl = null,
   pool = getPool(),
 }) {
   const normalizedTitle = validateAndNormalizeTitle(title);
   const normalizedDetails = validateAndNormalizeDetails(details);
   const normalizedSubject = validateAndNormalizeSubject(subject);
   const normalizedStatus = validateRevisionStatus(status);
+  const normalizedIntervalDays = validateIntervalDays(intervalDays);
+  const normalizedSourceUrl = validateSourceUrl(sourceUrl);
+  const normalizedNextReviewAt = nextReviewAt !== undefined
+    ? validateReviewDate(nextReviewAt)
+    : (normalizedStatus === 'pending' ? computeNextReviewDate(getTodayUtcString(), normalizedIntervalDays) : null);
   const revisedAt = normalizedStatus === 'revised' ? new Date() : null;
 
   const query = `
@@ -155,8 +246,11 @@ export async function createRevisionItem({
       details,
       subject,
       status,
-      revised_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+      revised_at,
+      interval_days,
+      next_review_at,
+      source_url
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
     RETURNING *;
   `;
 
@@ -168,6 +262,9 @@ export async function createRevisionItem({
     normalizedSubject,
     normalizedStatus,
     revisedAt,
+    normalizedIntervalDays,
+    normalizedNextReviewAt,
+    normalizedSourceUrl,
   ];
 
   const result = await pool.query(query, values);
@@ -230,10 +327,16 @@ export async function findRevisionItemsByUserId({
   const selectQuery = `
     SELECT
       id,
+      workspace_id,
       title,
       details,
       subject,
       status,
+      interval_days,
+      next_review_at,
+      review_count,
+      last_reviewed_at,
+      source_url,
       revised_at,
       created_at,
       updated_at
@@ -277,6 +380,11 @@ export async function findRevisionItemByIdAndUserId({ id, userId, workspaceId = 
       details,
       subject,
       status,
+      interval_days,
+      next_review_at,
+      review_count,
+      last_reviewed_at,
+      source_url,
       revised_at,
       created_at,
       updated_at
@@ -301,6 +409,9 @@ export async function updateRevisionItem({
   details,
   subject,
   status,
+  intervalDays,
+  nextReviewAt,
+  sourceUrl,
   pool = getPool(),
 }) {
   const current = await findRevisionItemByIdAndUserId({ id, userId, workspaceId, pool });
@@ -327,6 +438,24 @@ export async function updateRevisionItem({
     const normalizedSubject = validateAndNormalizeSubject(subject);
     values.push(normalizedSubject);
     setClauses.push(`subject = $${values.length}`);
+  }
+
+  if (intervalDays !== undefined) {
+    const normalizedInterval = validateIntervalDays(intervalDays);
+    values.push(normalizedInterval);
+    setClauses.push(`interval_days = $${values.length}`);
+  }
+
+  if (nextReviewAt !== undefined) {
+    const normalizedNext = validateReviewDate(nextReviewAt);
+    values.push(normalizedNext);
+    setClauses.push(`next_review_at = $${values.length}`);
+  }
+
+  if (sourceUrl !== undefined) {
+    const normalizedUrl = validateSourceUrl(sourceUrl);
+    values.push(normalizedUrl);
+    setClauses.push(`source_url = $${values.length}`);
   }
 
   if (status !== undefined) {
@@ -414,5 +543,143 @@ export async function softDeleteRevisionItem({ id, userId, workspaceId = null, p
   `;
   const result = await pool.query(query, values);
   return (result.rowCount ?? 0) > 0;
+}
+
+/**
+ * Lists due revision items (next_review_at <= date or null) that are not mastered ('revised').
+ */
+export async function findDueRevisionItems({
+  userId,
+  workspaceId = null,
+  date = getTodayUtcString(),
+  limit = 50,
+  pool = getPool(),
+}) {
+  const validDate = validateReviewDate(date) || getTodayUtcString();
+  const conditions = [
+    'user_id = $1',
+    'deleted_at IS NULL',
+    "status != 'revised'",
+  ];
+  const values = [userId];
+
+  if (workspaceId) {
+    values.push(workspaceId);
+    conditions.push(`workspace_id = $${values.length}`);
+  }
+
+  values.push(validDate);
+  const dateIdx = values.length;
+  conditions.push(`(next_review_at IS NULL OR next_review_at <= $${dateIdx}::date)`);
+
+  const parsedLimit = Math.max(1, Math.min(100, parseInt(limit, 10) || 50));
+  values.push(parsedLimit);
+  const limitIdx = values.length;
+
+  const query = `
+    SELECT
+      id,
+      workspace_id,
+      title,
+      details,
+      subject,
+      status,
+      interval_days,
+      next_review_at,
+      review_count,
+      last_reviewed_at,
+      source_url,
+      revised_at,
+      created_at,
+      updated_at
+    FROM revision_items
+    WHERE ${conditions.join(' AND ')}
+    ORDER BY next_review_at ASC NULLS FIRST, created_at ASC, id ASC
+    LIMIT $${limitIdx};
+  `;
+
+  const result = await pool.query(query, values);
+  const items = result.rows.map(mapRevisionItemRow);
+
+  return {
+    date: validDate,
+    items,
+    total: items.length,
+  };
+}
+
+/**
+ * Records a spaced-repetition review for an item: increments review_count,
+ * updates last_reviewed_at, and either marks mastered or schedules next_review_at.
+ */
+export async function reviewRevisionItem({
+  id,
+  userId,
+  workspaceId = null,
+  nextIntervalDays,
+  mastered = false,
+  date = getTodayUtcString(),
+  pool = getPool(),
+}) {
+  const current = await findRevisionItemByIdAndUserId({ id, userId, workspaceId, pool });
+  if (!current) {
+    return null;
+  }
+
+  const validDate = validateReviewDate(date) || getTodayUtcString();
+  const isMastered = Boolean(mastered);
+
+  const conditions = ['id = $1', 'user_id = $2', 'deleted_at IS NULL'];
+  let values;
+  let query;
+
+  if (isMastered) {
+    values = [id, userId];
+    if (workspaceId) {
+      values.push(workspaceId);
+      conditions.push(`workspace_id = $${values.length}`);
+    }
+    query = `
+      UPDATE revision_items
+      SET
+        status = 'revised',
+        revised_at = now(),
+        last_reviewed_at = now(),
+        review_count = COALESCE(review_count, 0) + 1,
+        next_review_at = NULL,
+        updated_at = now()
+      WHERE ${conditions.join(' AND ')}
+      RETURNING *;
+    `;
+  } else {
+    const interval = validateIntervalDays(
+      nextIntervalDays !== undefined ? nextIntervalDays : (current.intervalDays || 3)
+    );
+    const nextDate = computeNextReviewDate(validDate, interval);
+    values = [id, userId, interval, nextDate];
+    if (workspaceId) {
+      values.push(workspaceId);
+      conditions.push(`workspace_id = $${values.length}`);
+    }
+    query = `
+      UPDATE revision_items
+      SET
+        status = 'pending',
+        revised_at = NULL,
+        interval_days = $3,
+        next_review_at = $4::date,
+        last_reviewed_at = now(),
+        review_count = COALESCE(review_count, 0) + 1,
+        updated_at = now()
+      WHERE ${conditions.join(' AND ')}
+      RETURNING *;
+    `;
+  }
+
+  const result = await pool.query(query, values);
+  if (result.rows.length === 0) {
+    return null;
+  }
+  return mapRevisionItemRow(result.rows[0]);
 }
 

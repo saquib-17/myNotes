@@ -171,7 +171,7 @@ describe("Question Bank Feature Frontend Test Suite", () => {
     const qInput = within(dialog).getByPlaceholderText("Enter the question prompt...");
     await user.type(qInput, "What is the difference between TCP and UDP?");
 
-    const topicInput = within(dialog).getByPlaceholderText("e.g. Arrays, Java Collections, SQL");
+    const topicInput = within(dialog).getByPlaceholderText("Category or topic (optional)");
     await user.type(topicInput, "Networking");
 
     const ansInput = within(dialog).getByPlaceholderText("Enter expected answer...");

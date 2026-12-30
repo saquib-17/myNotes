@@ -29,46 +29,19 @@ const MOCK_DASHBOARD_DATA = {
     pinnedNotes: 3,
     pendingTasks: 4,
     completedTasks: 8,
-    openDoubts: 2,
-    pendingRevisionItems: 5,
-    totalQuestions: 15,
-    learningQuestions: 6,
-    masteredQuestions: 7,
-    favoriteDocuments: 4,
-    journalEntries: 10,
   },
   today: {
     journalSaved: true,
-    dueTasks: [
-      { id: "t1", title: "Review B-Tree index locking", priority: "high", due_date: "2026-10-28" },
-      { id: "t2", title: "Practice React 19 transition hook", priority: "medium", due_date: "2026-10-28" },
-    ],
-    overdueTasks: [
-      { id: "t3", title: "Submit mock interview feedback", priority: "high", due_date: "2026-10-26" },
-    ],
+    dueTasks: [],
+    overdueTasks: [],
   },
-  focus: {
-    tasks: [
-      { id: "t1", title: "Review B-Tree index locking", priority: "high", due_date: "2026-10-28" },
-      { id: "t4", title: "Read system design chapter 4", priority: "low", due_date: "2026-10-30" },
-    ],
-    doubts: [
-      { id: "d1", question: "Why does PostgreSQL create separate TOAST table?", subject: "Databases" },
-    ],
-    revisionItems: [
-      { id: "r1", title: "Dijkstra algorithm complexity", subject: "Algorithms" },
-    ],
-  },
+  focus: { tasks: [], doubts: [], revisionItems: [] },
   recent: {
     notes: [
       { id: "n1", title: "Concurrency Models in Node.js", pinned: true, updated_at: "2026-10-28T05:00:00Z" },
     ],
-    questions: [
-      { id: "q1", type: "CODING", question: "LRU Cache implementation in Java", status: "learning" },
-    ],
-    documents: [
-      { id: "doc1", title: "PostgreSQL Concurrency Control Docs", category: "documentation", favorite: true },
-    ],
+    questions: [],
+    documents: [],
   },
 };
 
@@ -79,34 +52,10 @@ const EMPTY_DASHBOARD_DATA = {
     email: "user@example.com",
     name: "Alex",
   },
-  stats: {
-    activeNotes: 0,
-    pinnedNotes: 0,
-    pendingTasks: 0,
-    completedTasks: 0,
-    openDoubts: 0,
-    pendingRevisionItems: 0,
-    totalQuestions: 0,
-    learningQuestions: 0,
-    masteredQuestions: 0,
-    favoriteDocuments: 0,
-    journalEntries: 0,
-  },
-  today: {
-    journalSaved: false,
-    dueTasks: [],
-    overdueTasks: [],
-  },
-  focus: {
-    tasks: [],
-    doubts: [],
-    revisionItems: [],
-  },
-  recent: {
-    notes: [],
-    questions: [],
-    documents: [],
-  },
+  stats: { activeNotes: 0 },
+  today: { journalSaved: false, dueTasks: [], overdueTasks: [] },
+  focus: { tasks: [], doubts: [], revisionItems: [] },
+  recent: { notes: [], questions: [], documents: [] },
 };
 
 function renderDashboardPage({ initialEntries = ["/dashboard"] } = {}) {
@@ -124,10 +73,9 @@ function renderDashboardPage({ initialEntries = ["/dashboard"] } = {}) {
         <Route path="/login" element={<div>Login Page Mock</div>} />
         <Route path="/notes" element={<div>Notes Page Mock</div>} />
         <Route path="/tasks" element={<div>Tasks Page Mock</div>} />
-        <Route path="/questions" element={<div>Questions Page Mock</div>} />
-        <Route path="/documents" element={<div>Documents Page Mock</div>} />
         <Route path="/revision" element={<div>Revision Page Mock</div>} />
-        <Route path="/journal" element={<div>Journal Page Mock</div>} />
+        <Route path="/goals" element={<div>Goals Page Mock</div>} />
+        <Route path="/calendar" element={<div>Calendar Page Mock</div>} />
       </Routes>
     </MemoryRouter>
   );
@@ -138,9 +86,20 @@ describe("Dashboard Overview Frontend Test Suite", () => {
     vi.clearAllMocks();
     mockIsAuthenticated = true;
     mockUser = { id: "user-123", email: "user@example.com", name: "Alex" };
+    vi.spyOn(notesService, "fetchTodayTasks").mockResolvedValue({
+      summary: { habitsDone: 2, habitsTotal: 4 },
+    });
+    vi.spyOn(notesService, "fetchDueRevisionItems").mockResolvedValue({
+      total: 3,
+      items: [],
+    });
+    vi.spyOn(notesService, "fetchGoals").mockResolvedValue({
+      goals: [
+        { id: "g1", title: "Finish Chapter 5", currentValue: 3, targetValue: 5, unit: "sections" },
+      ],
+    });
   });
 
-  // 1. Protected Route Enforcement
   it("redirects unauthenticated users to /login", async () => {
     mockIsAuthenticated = false;
     renderDashboardPage();
@@ -150,8 +109,7 @@ describe("Dashboard Overview Frontend Test Suite", () => {
     });
   });
 
-  // 2. Welcoming header & user name
-  it("renders welcoming greeting with user name and formatted date", async () => {
+  it("renders welcoming greeting with explicit displayName and formatted date", async () => {
     vi.spyOn(notesService, "fetchDashboardOverview").mockResolvedValue(MOCK_DASHBOARD_DATA);
     renderDashboardPage();
 
@@ -161,82 +119,58 @@ describe("Dashboard Overview Frontend Test Suite", () => {
     expect(screen.getByText(/wednesday, october 28, 2026/i)).toBeInTheDocument();
   });
 
-  // 3. Quick Stats Grid
-  it("renders stats overview cards with real counts", async () => {
+  it("never falls back to email prefix in greeting when displayName is missing or matches email prefix", async () => {
+    mockUser = { id: "user-123", email: "saquiba070@gmail.com", name: "saquiba070" };
+    vi.spyOn(notesService, "fetchDashboardOverview").mockResolvedValue({
+      ...MOCK_DASHBOARD_DATA,
+      user: { id: "user-123", email: "saquiba070@gmail.com", name: "saquiba070" },
+    });
+
+    renderDashboardPage();
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/saquiba070/i)).not.toBeInTheDocument();
+  });
+
+  it("renders concise quick action links (+ Note, + Task, + Revision)", async () => {
     vi.spyOn(notesService, "fetchDashboardOverview").mockResolvedValue(MOCK_DASHBOARD_DATA);
     renderDashboardPage();
 
     await waitFor(() => {
-      expect(screen.getByText("12")).toBeInTheDocument(); // active notes
+      expect(screen.getByRole("link", { name: "+ Note" })).toHaveAttribute("href", "/notes");
     });
-    expect(screen.getByText("(3 pinned)")).toBeInTheDocument();
-    expect(screen.getByText("8 completed")).toBeInTheDocument();
-    expect(screen.getByText(/6 learning • 7 mastered/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "+ Task" })).toHaveAttribute("href", "/tasks");
+    expect(screen.getByRole("link", { name: "+ Revision" })).toHaveAttribute("href", "/revision");
   });
 
-  // 4. Quick Action Shortcuts
-  it("renders quick action shortcut links to all workspaces", async () => {
+  it("renders Today's Discipline, Due for Revision, Active Monthly Goals, and Recent Notes", async () => {
     vi.spyOn(notesService, "fetchDashboardOverview").mockResolvedValue(MOCK_DASHBOARD_DATA);
     renderDashboardPage();
 
     await waitFor(() => {
-      expect(screen.getByRole("link", { name: /\+ New Note/i })).toHaveAttribute("href", "/notes");
+      expect(screen.getByText("2/4 done")).toBeInTheDocument();
     });
-    expect(screen.getByRole("link", { name: /\+ Add Task/i })).toHaveAttribute("href", "/tasks");
-    expect(screen.getByRole("link", { name: /\+ Add Question/i })).toHaveAttribute("href", "/questions");
-    expect(screen.getByRole("link", { name: /\+ Add Document/i })).toHaveAttribute("href", "/documents");
-    expect(screen.getByRole("link", { name: /✎ Write Journal/i })).toHaveAttribute("href", "/journal");
-    expect(screen.getByRole("link", { name: /↻ Review Revision & Doubts/i })).toHaveAttribute("href", "/revision");
+    expect(screen.getByText("3 items due")).toBeInTheDocument();
+    expect(screen.getByText("Finish Chapter 5")).toBeInTheDocument();
+    expect(screen.getAllByText("Concurrency Models in Node.js").length).toBeGreaterThanOrEqual(1);
   });
 
-  // 5. Today's Focus: Journal, Due Tasks, Overdue Tasks
-  it("renders today's focus section with saved journal, due tasks, and overdue tasks", async () => {
-    vi.spyOn(notesService, "fetchDashboardOverview").mockResolvedValue(MOCK_DASHBOARD_DATA);
-    renderDashboardPage();
-
-    await waitFor(() => {
-      expect(screen.getByText(/journal saved today/i)).toBeInTheDocument();
-    });
-    expect(screen.getByRole("link", { name: /view today's journal/i })).toHaveAttribute("href", "/journal");
-    expect(screen.getAllByText("Review B-Tree index locking").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("Submit mock interview feedback")).toBeInTheDocument();
-    expect(screen.getByText("Due 2026-10-26")).toBeInTheDocument();
-  });
-
-  // 6. Focus & Attention and Recent Activity
-  it("renders focus attention items and recent workspace activity", async () => {
-    vi.spyOn(notesService, "fetchDashboardOverview").mockResolvedValue(MOCK_DASHBOARD_DATA);
-    renderDashboardPage();
-
-    await waitFor(() => {
-      expect(screen.getByText("Why does PostgreSQL create separate TOAST table?")).toBeInTheDocument();
-    });
-    expect(screen.getByText("Dijkstra algorithm complexity")).toBeInTheDocument();
-    expect(screen.getByText("Concurrency Models in Node.js")).toBeInTheDocument();
-    expect(screen.getByText("LRU Cache implementation in Java")).toBeInTheDocument();
-    expect(screen.getByText("PostgreSQL Concurrency Control Docs")).toBeInTheDocument();
-  });
-
-  // 7. Graceful Empty States
   it("renders graceful empty states when user has no active items", async () => {
     vi.spyOn(notesService, "fetchDashboardOverview").mockResolvedValue(EMPTY_DASHBOARD_DATA);
+    vi.spyOn(notesService, "fetchTodayTasks").mockResolvedValue({ summary: { habitsDone: 0, habitsTotal: 0 } });
+    vi.spyOn(notesService, "fetchDueRevisionItems").mockResolvedValue({ total: 0, items: [] });
+    vi.spyOn(notesService, "fetchGoals").mockResolvedValue({ goals: [] });
+
     renderDashboardPage();
 
     await waitFor(() => {
-      expect(screen.getByText(/not written yet/i)).toBeInTheDocument();
+      expect(screen.getByText(/no active notes yet/i)).toBeInTheDocument();
     });
-    expect(screen.getByRole("link", { name: /write today's journal/i })).toHaveAttribute("href", "/journal");
-    expect(screen.getByText("No tasks due today.")).toBeInTheDocument();
-    expect(screen.getByText("No overdue tasks.")).toBeInTheDocument();
-    expect(screen.getByText("No pending tasks.")).toBeInTheDocument();
-    expect(screen.getByText("No open doubts.")).toBeInTheDocument();
-    expect(screen.getByText("No pending revision items.")).toBeInTheDocument();
-    expect(screen.getByText("No active notes yet.")).toBeInTheDocument();
-    expect(screen.getByText("No questions recorded yet.")).toBeInTheDocument();
-    expect(screen.getByText("No documents saved yet.")).toBeInTheDocument();
+    expect(screen.getByText(/no active goals this month/i)).toBeInTheDocument();
   });
 
-  // 8. Error handling and retry
   it("displays error banner and refetches when user clicks retry", async () => {
     const fetchSpy = vi.spyOn(notesService, "fetchDashboardOverview")
       .mockRejectedValueOnce(new Error("Database connection timed out."))

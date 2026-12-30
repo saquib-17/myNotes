@@ -7,11 +7,22 @@ import {
   completeTask,
   reopenTask,
   deleteTask,
+  fetchTodayTasks,
+  logTaskCompletion,
   TASK_LIMITS,
 } from "../services/notes.service.js";
 import EmptyState from "../components/EmptyState.jsx";
 
 const PAGE_SIZE = 20;
+const WEEKDAY_OPTIONS = [
+  { value: 1, label: "Mon" },
+  { value: 2, label: "Tue" },
+  { value: 3, label: "Wed" },
+  { value: 4, label: "Thu" },
+  { value: 5, label: "Fri" },
+  { value: 6, label: "Sat" },
+  { value: 0, label: "Sun" },
+];
 
 function getTodayString() {
   const d = new Date();
@@ -62,8 +73,19 @@ export default function TasksPage() {
   const [quickTitle, setQuickTitle] = useState("");
   const [quickPriority, setQuickPriority] = useState("none");
   const [quickDueDate, setQuickDueDate] = useState("");
+  const [quickIsRecurring, setQuickIsRecurring] = useState(false);
+  const [quickRecurrenceRule, setQuickRecurrenceRule] = useState("daily");
+  const [quickRecurrenceDays, setQuickRecurrenceDays] = useState([1, 2, 3, 4, 5]);
+  const [quickTargetCount, setQuickTargetCount] = useState(1);
+  const [quickStartTime, setQuickStartTime] = useState("");
+  const [quickEndTime, setQuickEndTime] = useState("");
   const [isSubmittingQuick, setIsSubmittingQuick] = useState(false);
   const [quickAddError, setQuickAddError] = useState(null);
+
+  // Today's Discipline (recurring habits) state
+  const [todayHabits, setTodayHabits] = useState([]);
+  const [todaySummary, setTodaySummary] = useState({ habitsTotal: 0, habitsDone: 0 });
+  const [loggingHabitIds, setLoggingHabitIds] = useState(() => new Set());
 
   // Edit Modal state
   const [editingTask, setEditingTask] = useState(null);
@@ -72,6 +94,12 @@ export default function TasksPage() {
   const [editPriority, setEditPriority] = useState("none");
   const [editDueDate, setEditDueDate] = useState("");
   const [editStatus, setEditStatus] = useState("pending");
+  const [editIsRecurring, setEditIsRecurring] = useState(false);
+  const [editRecurrenceRule, setEditRecurrenceRule] = useState("daily");
+  const [editRecurrenceDays, setEditRecurrenceDays] = useState([1, 2, 3, 4, 5]);
+  const [editTargetCount, setEditTargetCount] = useState(1);
+  const [editStartTime, setEditStartTime] = useState("");
+  const [editEndTime, setEditEndTime] = useState("");
   const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
   const [editError, setEditError] = useState(null);
 
@@ -161,12 +189,25 @@ export default function TasksPage() {
     [offset, statusFilter, priorityFilter, debouncedQuery]
   );
 
+  const loadTodayDiscipline = useCallback(async (signal) => {
+    try {
+      const todayData = await fetchTodayTasks(getTodayString(), signal);
+      if (!signal?.aborted && todayData) {
+        setTodayHabits(todayData.habits || []);
+        setTodaySummary(todayData.summary || { habitsTotal: 0, habitsDone: 0 });
+      }
+    } catch {
+      // Non-blocking: Today's Discipline section degrades gracefully if unavailable
+    }
+  }, []);
+
   // Fetch when filters or pagination change
   useEffect(() => {
     const controller = new AbortController();
     loadTasks(controller.signal);
+    loadTodayDiscipline(controller.signal);
     return () => controller.abort();
-  }, [loadTasks]);
+  }, [loadTasks, loadTodayDiscipline]);
 
   // Reset offset to 0 when status or priority filter changes
   const handleStatusFilterChange = (newStatus) => {
@@ -200,21 +241,65 @@ export default function TasksPage() {
 
     try {
       const csrfToken = await getCsrfToken();
-      await createTask({
+      const createPayload = {
         title: trimmedTitle,
         priority: quickPriority,
         dueDate: quickDueDate || null,
         csrfToken,
-      });
+      };
+      if (quickIsRecurring) {
+        createPayload.isRecurring = true;
+        createPayload.recurrenceRule = quickRecurrenceRule;
+        if (quickRecurrenceRule === "custom") {
+          createPayload.recurrenceDays = quickRecurrenceDays;
+        }
+        createPayload.targetCount = Math.max(1, parseInt(quickTargetCount, 10) || 1);
+        if (quickStartTime) createPayload.startTime = quickStartTime;
+        if (quickEndTime) createPayload.endTime = quickEndTime;
+      }
+      await createTask(createPayload);
 
       setQuickTitle("");
       setQuickPriority("none");
       setQuickDueDate("");
-      await loadTasks();
+      setQuickIsRecurring(false);
+      setQuickRecurrenceRule("daily");
+      setQuickTargetCount(1);
+      setQuickStartTime("");
+      setQuickEndTime("");
+      await Promise.all([loadTasks(), loadTodayDiscipline()]);
     } catch (err) {
       setQuickAddError(err?.message || "Failed to create task.");
     } finally {
       setIsSubmittingQuick(false);
+    }
+  };
+
+  // Log completion or +1 step for a recurring habit
+  const handleLogHabit = async (habit, nextCount, nextStatus) => {
+    if (loggingHabitIds.has(habit.id)) return;
+    setLoggingHabitIds((prev) => new Set(prev).add(habit.id));
+    setOperationError(null);
+    try {
+      const csrfToken = await getCsrfToken();
+      await logTaskCompletion(
+        habit.id,
+        {
+          date: getTodayString(),
+          completedCount: nextCount,
+          status: nextStatus,
+        },
+        csrfToken
+      );
+      await loadTodayDiscipline();
+    } catch (err) {
+      setOperationError(err?.message || "Failed to log habit progress.");
+    } finally {
+      setLoggingHabitIds((prev) => {
+        const copy = new Set(prev);
+        copy.delete(habit.id);
+        return copy;
+      });
     }
   };
 
@@ -264,6 +349,12 @@ export default function TasksPage() {
     setEditPriority(task.priority || "none");
     setEditDueDate(task.dueDate || "");
     setEditStatus(task.status || "pending");
+    setEditIsRecurring(Boolean(task.isRecurring));
+    setEditRecurrenceRule(task.recurrenceRule || "daily");
+    setEditRecurrenceDays(Array.isArray(task.recurrenceDays) && task.recurrenceDays.length > 0 ? task.recurrenceDays : [1, 2, 3, 4, 5]);
+    setEditTargetCount(task.targetCount || 1);
+    setEditStartTime(task.startTime || "");
+    setEditEndTime(task.endTime || "");
     setEditError(null);
   };
 
@@ -303,19 +394,29 @@ export default function TasksPage() {
 
     try {
       const csrfToken = await getCsrfToken();
-      const updated = await updateTask(editingTask.id, {
+      const updatePayload = {
         title: trimmedTitle,
         details: editDetails.trim() || null,
         priority: editPriority,
         dueDate: editDueDate || null,
         status: editStatus,
         csrfToken,
-      });
+      };
+      if (editIsRecurring || editingTask.isRecurring) {
+        updatePayload.isRecurring = editIsRecurring;
+        updatePayload.recurrenceRule = editIsRecurring ? editRecurrenceRule : null;
+        updatePayload.recurrenceDays = editIsRecurring && editRecurrenceRule === "custom" ? editRecurrenceDays : null;
+        updatePayload.targetCount = editIsRecurring ? Math.max(1, parseInt(editTargetCount, 10) || 1) : 1;
+        updatePayload.startTime = editIsRecurring ? (editStartTime || null) : null;
+        updatePayload.endTime = editIsRecurring ? (editEndTime || null) : null;
+      }
+      const updated = await updateTask(editingTask.id, updatePayload);
 
       setTasks((prev) =>
         prev.map((t) => (t.id === editingTask.id ? { ...t, ...updated } : t))
       );
       handleCloseEdit();
+      await loadTodayDiscipline();
       if (statusFilter !== "all" && editStatus !== editingTask.status) {
         await loadTasks();
       }
@@ -435,7 +536,7 @@ export default function TasksPage() {
                   if (quickAddError) setQuickAddError(null);
                 }}
                 maxLength={TASK_LIMITS.MAX_TITLE_LENGTH}
-                placeholder="What needs to be done? (e.g. Implement binary search)"
+                placeholder="Task or habit title"
                 aria-label="New task title"
                 className="w-full rounded-xl border border-[#DCE3EF] bg-white px-3.5 py-2 text-xs sm:text-sm text-[#111827] placeholder-[#8A94A6] focus:border-[#365CF5] focus:outline-none focus:ring-1 focus:ring-[#A5B4FC]/40"
                 disabled={isSubmittingQuick}
@@ -483,8 +584,206 @@ export default function TasksPage() {
               {quickAddError}
             </p>
           )}
+
+          {/* Recurring Habit Toggle & Options */}
+          <div className="pt-1 border-t border-[#F1F4F9] flex flex-col gap-2.5">
+            <div className="flex items-center justify-between">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-[#374151] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={quickIsRecurring}
+                  onChange={(e) => setQuickIsRecurring(e.target.checked)}
+                  className="h-4 w-4 rounded border-[#DCE3EF] text-[#365CF5]"
+                />
+                <span>Make this a recurring daily/weekly habit</span>
+              </label>
+            </div>
+
+            {quickIsRecurring && (
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-[#F7F9FD] p-2.5 rounded-xl border border-[#E6EAF2]">
+                <div>
+                  <label htmlFor="quick-recurrence-rule" className="block text-2xs font-semibold text-[#667085] mb-1">
+                    Schedule
+                  </label>
+                  <select
+                    id="quick-recurrence-rule"
+                    value={quickRecurrenceRule}
+                    onChange={(e) => setQuickRecurrenceRule(e.target.value)}
+                    className="w-full rounded-lg border border-[#DCE3EF] bg-white px-2.5 py-1.5 text-xs text-[#111827]"
+                  >
+                    <option value="daily">Daily</option>
+                    <option value="weekdays">Weekdays (Mon–Fri)</option>
+                    <option value="weekends">Weekends</option>
+                    <option value="custom">Custom days</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="quick-target-count" className="block text-2xs font-semibold text-[#667085] mb-1">
+                    Daily Target
+                  </label>
+                  <input
+                    id="quick-target-count"
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={quickTargetCount}
+                    onChange={(e) => setQuickTargetCount(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                    className="w-full rounded-lg border border-[#DCE3EF] bg-white px-2.5 py-1.5 text-xs text-[#111827]"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="quick-start-time" className="block text-2xs font-semibold text-[#667085] mb-1">
+                    Start Time
+                  </label>
+                  <input
+                    id="quick-start-time"
+                    type="time"
+                    value={quickStartTime}
+                    onChange={(e) => setQuickStartTime(e.target.value)}
+                    className="w-full rounded-lg border border-[#DCE3EF] bg-white px-2.5 py-1.5 text-xs text-[#111827]"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="quick-end-time" className="block text-2xs font-semibold text-[#667085] mb-1">
+                    End Time
+                  </label>
+                  <input
+                    id="quick-end-time"
+                    type="time"
+                    value={quickEndTime}
+                    onChange={(e) => setQuickEndTime(e.target.value)}
+                    className="w-full rounded-lg border border-[#DCE3EF] bg-white px-2.5 py-1.5 text-xs text-[#111827]"
+                  />
+                </div>
+
+                {quickRecurrenceRule === "custom" && (
+                  <div className="sm:col-span-4 flex flex-wrap items-center gap-1.5 pt-1">
+                    {WEEKDAY_OPTIONS.map((day) => {
+                      const active = quickRecurrenceDays.includes(day.value);
+                      return (
+                        <button
+                          key={day.value}
+                          type="button"
+                          onClick={() =>
+                            setQuickRecurrenceDays((prev) =>
+                              active ? prev.filter((d) => d !== day.value) : [...prev, day.value]
+                            )
+                          }
+                          className={`min-h-[32px] px-2.5 rounded-lg text-2xs font-semibold border transition-colors ${
+                            active
+                              ? "bg-[#EEF3FF] border-[#365CF5] text-[#2948D8]"
+                              : "bg-white border-[#DCE3EF] text-[#667085]"
+                          }`}
+                        >
+                          {day.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </form>
       </div>
+
+      {/* Today's Discipline Card Stack (Recurring Habits) */}
+      {todayHabits.length > 0 && (
+        <section
+          aria-labelledby="todays-discipline-heading"
+          className="rounded-2xl border border-[#DCE3EF] bg-white p-3.5 sm:p-4 shadow-xs space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 id="todays-discipline-heading" className="text-sm font-bold text-[#111827]">
+                Today&apos;s Discipline
+              </h2>
+              <span className="rounded-full bg-[#EEF3FF] border border-[#C7D7FE] px-2.5 py-0.5 text-2xs font-semibold text-[#2948D8]">
+                {todaySummary.habitsDone}/{todaySummary.habitsTotal} done
+              </span>
+            </div>
+            <span className="text-2xs text-[#667085]">{todayStr}</span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {todayHabits.map((habit) => {
+              const target = habit.targetCount || 1;
+              const count = habit.completedCount || 0;
+              const isDone = Boolean(habit.isDoneToday);
+              const isBusy = loggingHabitIds.has(habit.id);
+
+              return (
+                <div
+                  key={habit.id}
+                  className={`flex items-center justify-between gap-3 rounded-xl border p-3 transition-colors ${
+                    isDone ? "border-emerald-200 bg-emerald-50/40" : "border-[#E6EAF2] bg-[#F7F9FD]"
+                  }`}
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className={`text-sm font-semibold truncate ${isDone ? "text-emerald-900 line-through" : "text-[#111827]"}`}>
+                        {habit.title}
+                      </span>
+                      {habit.streak > 0 && (
+                        <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-3xs font-bold text-amber-800">
+                          {habit.streak}d streak
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap text-2xs text-[#667085]">
+                      <span className="capitalize">{habit.recurrenceRule || "daily"}</span>
+                      {habit.startTime && (
+                        <span className="rounded bg-white border border-[#E6EAF2] px-1.5 py-0.5 font-medium text-[#374151]">
+                          {habit.startTime}{habit.endTime ? `–${habit.endTime}` : ""}
+                        </span>
+                      )}
+                      {target > 1 && (
+                        <span className="font-semibold text-[#2948D8]">
+                          {count}/{target}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {target > 1 && !isDone && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleLogHabit(habit, Math.min(target, count + 1))}
+                        className="min-h-[44px] min-w-[44px] rounded-xl border border-[#C7D7FE] bg-white px-3 text-xs font-bold text-[#2948D8] hover:bg-[#EEF3FF] disabled:opacity-50 transition-colors cursor-pointer"
+                      >
+                        +1
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() =>
+                        handleLogHabit(
+                          habit,
+                          isDone ? 0 : target,
+                          isDone ? "pending" : "done"
+                        )
+                      }
+                      className={`min-h-[44px] min-w-[64px] rounded-xl px-3.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                        isDone
+                          ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                          : "bg-[#365CF5] text-white hover:bg-[#2848D8]"
+                      }`}
+                    >
+                      {isDone ? "Done ✓" : "Done"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -938,6 +1237,79 @@ export default function TasksPage() {
                   {editError}
                 </div>
               )}
+
+              {/* Recurring Options in Edit Modal */}
+              <div className="space-y-2 pt-2 border-t border-[#E6EAF2]">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#111827] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editIsRecurring}
+                    onChange={(e) => setEditIsRecurring(e.target.checked)}
+                    className="h-4 w-4 rounded border-[#DCE3EF] text-[#365CF5]"
+                    disabled={isSubmittingEdit}
+                  />
+                  <span>Recurring Habit</span>
+                </label>
+
+                {editIsRecurring && (
+                  <div className="grid grid-cols-2 gap-2.5 bg-[#F7F9FD] p-3 rounded-xl border border-[#E6EAF2]">
+                    <div>
+                      <label htmlFor="edit-recurrence-rule" className="block text-2xs font-semibold text-[#667085] mb-1">
+                        Schedule
+                      </label>
+                      <select
+                        id="edit-recurrence-rule"
+                        value={editRecurrenceRule}
+                        onChange={(e) => setEditRecurrenceRule(e.target.value)}
+                        className="w-full rounded-lg border border-[#DCE3EF] bg-white px-2.5 py-1.5 text-xs text-[#111827]"
+                      >
+                        <option value="daily">Daily</option>
+                        <option value="weekdays">Weekdays</option>
+                        <option value="weekends">Weekends</option>
+                        <option value="custom">Custom days</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="edit-target-count" className="block text-2xs font-semibold text-[#667085] mb-1">
+                        Target Count
+                      </label>
+                      <input
+                        id="edit-target-count"
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={editTargetCount}
+                        onChange={(e) => setEditTargetCount(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                        className="w-full rounded-lg border border-[#DCE3EF] bg-white px-2.5 py-1.5 text-xs text-[#111827]"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="edit-start-time" className="block text-2xs font-semibold text-[#667085] mb-1">
+                        Start Time
+                      </label>
+                      <input
+                        id="edit-start-time"
+                        type="time"
+                        value={editStartTime}
+                        onChange={(e) => setEditStartTime(e.target.value)}
+                        className="w-full rounded-lg border border-[#DCE3EF] bg-white px-2.5 py-1.5 text-xs text-[#111827]"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="edit-end-time" className="block text-2xs font-semibold text-[#667085] mb-1">
+                        End Time
+                      </label>
+                      <input
+                        id="edit-end-time"
+                        type="time"
+                        value={editEndTime}
+                        onChange={(e) => setEditEndTime(e.target.value)}
+                        className="w-full rounded-lg border border-[#DCE3EF] bg-white px-2.5 py-1.5 text-xs text-[#111827]"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#E6EAF2]">
                 <button

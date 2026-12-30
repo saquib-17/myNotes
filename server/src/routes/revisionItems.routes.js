@@ -100,6 +100,39 @@ export function createRevisionItemsRouter({
   });
 
   /**
+   * GET /api/revision/due?date=YYYY-MM-DD (and /api/revision-items/due)
+   * Returns revision items due for review on or before the specified date.
+   */
+  router.get('/due', async (req, res, next) => {
+    try {
+      const { date, limit } = req.query;
+      let validDate;
+      try {
+        validDate = date !== undefined
+          ? defaultRevisionRepo.validateReviewDate(date)
+          : defaultRevisionRepo.getTodayUtcString();
+      } catch (validationErr) {
+        return res.status(validationErr.status || 400).json({
+          error: 'BadRequest',
+          message: validationErr.message,
+        });
+      }
+
+      const workspaceId = await resolveWorkspace(req);
+      const result = await revisionItemRepository.findDueRevisionItems({
+        userId: req.user.id,
+        workspaceId,
+        date: validDate,
+        limit,
+      });
+
+      return res.status(200).json(result);
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  /**
    * POST /api/revision-items
    * Creates a new revision item.
    */
@@ -112,7 +145,18 @@ export function createRevisionItemsRouter({
         });
       }
 
-      const allowedKeys = new Set(['title', 'details', 'subject', 'status', 'workspaceId']);
+      const allowedKeys = new Set([
+        'title',
+        'details',
+        'notes',
+        'subject',
+        'topic',
+        'status',
+        'intervalDays',
+        'nextReviewAt',
+        'sourceUrl',
+        'workspaceId',
+      ]);
       for (const key of Object.keys(req.body)) {
         if (!allowedKeys.has(key)) {
           return res.status(400).json({
@@ -122,7 +166,17 @@ export function createRevisionItemsRouter({
         }
       }
 
-      const { title, details, subject, status } = req.body;
+      const {
+        title,
+        details,
+        notes,
+        subject,
+        topic,
+        status,
+        intervalDays,
+        nextReviewAt,
+        sourceUrl,
+      } = req.body;
       const workspaceId = await resolveWorkspace(req);
 
       if (title === undefined) {
@@ -137,9 +191,12 @@ export function createRevisionItemsRouter({
           userId: req.user.id,
           workspaceId,
           title,
-          details,
-          subject,
+          details: details !== undefined ? details : notes,
+          subject: subject !== undefined ? subject : topic,
           status,
+          intervalDays,
+          nextReviewAt,
+          sourceUrl,
         });
 
         return res.status(201).json(created);
@@ -211,7 +268,18 @@ export function createRevisionItemsRouter({
         });
       }
 
-      const allowedKeys = new Set(['title', 'details', 'subject', 'status', 'workspaceId']);
+      const allowedKeys = new Set([
+        'title',
+        'details',
+        'notes',
+        'subject',
+        'topic',
+        'status',
+        'intervalDays',
+        'nextReviewAt',
+        'sourceUrl',
+        'workspaceId',
+      ]);
       for (const key of Object.keys(req.body)) {
         if (!allowedKeys.has(key)) {
           return res.status(400).json({
@@ -221,7 +289,17 @@ export function createRevisionItemsRouter({
         }
       }
 
-      const { title, details, subject, status } = req.body;
+      const {
+        title,
+        details,
+        notes,
+        subject,
+        topic,
+        status,
+        intervalDays,
+        nextReviewAt,
+        sourceUrl,
+      } = req.body;
       const workspaceId = await resolveWorkspace(req);
 
       try {
@@ -230,9 +308,12 @@ export function createRevisionItemsRouter({
           userId: req.user.id,
           workspaceId,
           title,
-          details,
-          subject,
+          details: details !== undefined ? details : notes,
+          subject: subject !== undefined ? subject : topic,
           status,
+          intervalDays,
+          nextReviewAt,
+          sourceUrl,
         });
 
         if (!updated) {
@@ -321,6 +402,77 @@ export function createRevisionItemsRouter({
       }
 
       return res.status(200).json(updated);
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  /**
+   * POST /api/revision/:id/review (and /api/revision-items/:id/review)
+   * Records a spaced-repetition review, incrementing review_count and rescheduling next_review_at.
+   */
+  router.post('/:id/review', requireCsrf, async (req, res, next) => {
+    try {
+      const { id } = req.params;
+
+      if (!isValidUuid(id)) {
+        return res.status(400).json({
+          error: 'BadRequest',
+          message: 'Invalid revision item ID format.',
+        });
+      }
+
+      if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+        return res.status(400).json({
+          error: 'BadRequest',
+          message: 'Request body must be a JSON object.',
+        });
+      }
+
+      const allowedKeys = new Set(['nextIntervalDays', 'mastered', 'date', 'workspaceId']);
+      for (const key of Object.keys(req.body)) {
+        if (!allowedKeys.has(key)) {
+          return res.status(400).json({
+            error: 'BadRequest',
+            message: `Unknown or unpermitted field in request body: "${key}".`,
+          });
+        }
+      }
+
+      const { nextIntervalDays, mastered, date } = req.body;
+      if (mastered !== undefined && typeof mastered !== 'boolean') {
+        return res.status(400).json({
+          error: 'BadRequest',
+          message: 'Field "mastered" must be a boolean.',
+        });
+      }
+
+      const workspaceId = await resolveWorkspace(req);
+
+      try {
+        const updated = await revisionItemRepository.reviewRevisionItem({
+          id,
+          userId: req.user.id,
+          workspaceId,
+          nextIntervalDays,
+          mastered,
+          date,
+        });
+
+        if (!updated) {
+          return res.status(404).json({
+            error: 'NotFound',
+            message: 'Revision item not found.',
+          });
+        }
+
+        return res.status(200).json(updated);
+      } catch (validationErr) {
+        return res.status(validationErr.status || 400).json({
+          error: 'BadRequest',
+          message: validationErr.message,
+        });
+      }
     } catch (err) {
       return next(err);
     }

@@ -395,6 +395,7 @@ describe('Question Bank REST API & Repository Tests (Isolated Seams)', () => {
     const questionsRouter = createQuestionsRouter({
       questionRepository: mockQuestionRepo,
       requireAuthMiddleware: mockRequireAuth,
+      resolveWorkspace: async () => '00000000-0000-4000-8000-000000000001',
     });
 
     app = createApp({

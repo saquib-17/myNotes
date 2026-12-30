@@ -1,7 +1,8 @@
 import { useState, useId } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/useAuth.js';
 import { ApiError } from '../services/auth.service.js';
+import { safeReturnPath } from '../constants/routes.js';
 
 /** Minimum password length per backend policy */
 const MIN_PASSWORD_LENGTH = 15;
@@ -43,6 +44,13 @@ function getPasswordStrength(password) {
 export default function RegisterPage() {
   const { register, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const rawFromPath = location.state?.from?.pathname;
+  const safeFromPath = safeReturnPath(rawFromPath);
+  const isAcceptedFromPath = typeof rawFromPath === 'string' && safeFromPath === rawFromPath;
+  const redirectTarget = isAcceptedFromPath
+    ? `${safeFromPath}${typeof location.state?.from?.search === 'string' ? location.state.from.search : ''}${typeof location.state?.from?.hash === 'string' ? location.state.from.hash : ''}`
+    : safeFromPath;
 
   const emailId = useId();
   const passwordId = useId();
@@ -58,7 +66,7 @@ export default function RegisterPage() {
 
   // Redirect if already authenticated
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to={redirectTarget} replace />;
   }
 
   const strength = getPasswordStrength(password);

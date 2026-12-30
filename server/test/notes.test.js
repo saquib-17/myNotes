@@ -531,6 +531,7 @@ describe('Notes REST API Route & Concurrency Tests', () => {
 
     const notesRouter = createNotesRouter({
       noteRepository: mockNoteRepo,
+      resolveWorkspace: async () => '00000000-0000-4000-8000-000000000001',
       requireAuthMiddleware: async (req, res, next) => {
         let userId = req.session?.userId;
         if (!userId && req.headers['x-user']) {

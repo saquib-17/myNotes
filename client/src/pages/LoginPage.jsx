@@ -19,7 +19,12 @@ export default function LoginPage() {
   const { login, isAuthenticated } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const from = safeReturnPath(location.state?.from?.pathname);
+  const rawFromPath = location.state?.from?.pathname;
+  const safeFromPath = safeReturnPath(rawFromPath);
+  const isAcceptedFromPath = typeof rawFromPath === "string" && safeFromPath === rawFromPath;
+  const from = isAcceptedFromPath
+    ? `${safeFromPath}${typeof location.state?.from?.search === "string" ? location.state.from.search : ""}${typeof location.state?.from?.hash === "string" ? location.state.from.hash : ""}`
+    : safeFromPath;
 
   const emailId = useId();
   const passwordId = useId();

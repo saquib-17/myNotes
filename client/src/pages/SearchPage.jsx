@@ -59,7 +59,7 @@ export function HighlightMatch({ text, query }) {
   return (
     <>
       {parts.map((part, index) =>
-        regex.test(part) ? (
+        part.toLowerCase() === trimmedQuery.toLowerCase() ? (
           <mark
             key={index}
             className="bg-blue-100 text-[#182230] rounded-xs px-0.5 font-semibold"

@@ -212,8 +212,8 @@ describe("Revision & Doubt Tracking Frontend Test Suite", () => {
       expect(screen.getByText("Binary Search Tree rotations")).toBeInTheDocument();
     });
 
-    const titleInput = screen.getByPlaceholderText(/Quick add topic to revise/i);
-    const subjectInput = screen.getByPlaceholderText("Subject (e.g. DSA)");
+    const titleInput = screen.getByPlaceholderText("Topic or concept to review...");
+    const subjectInput = screen.getByPlaceholderText("Category or topic (optional)");
     const submitBtn = screen.getByRole("button", { name: "Add Topic" });
 
     await user.type(titleInput, "Graph Dijkstra Edge Cases");
@@ -375,11 +375,11 @@ describe("Revision & Doubt Tracking Frontend Test Suite", () => {
     await user.click(doubtsTab);
 
     await waitFor(() => {
-      expect(screen.getByPlaceholderText(/Ask or record a doubt/i)).toBeInTheDocument();
+      expect(screen.getByPlaceholderText(/Ask or record a question or doubt/i)).toBeInTheDocument();
     });
 
-    const questionInput = screen.getByPlaceholderText(/Ask or record a doubt/i);
-    const subjectInput = screen.getByPlaceholderText("Subject (e.g. Java)");
+    const questionInput = screen.getByPlaceholderText(/Ask or record a question or doubt/i);
+    const subjectInput = screen.getByPlaceholderText("Category or topic (optional)");
     const submitBtn = screen.getByRole("button", { name: "Ask Doubt" });
 
     await user.type(questionInput, "What is false sharing in CPU caches?");

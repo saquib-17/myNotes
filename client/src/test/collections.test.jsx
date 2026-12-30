@@ -84,8 +84,8 @@ describe("Collections Feature Frontend Test Suite", () => {
     });
   });
 
-  describe("2. Sidebar Collections Navigation & Modal", () => {
-    it("renders collections section in sidebar with note count", async () => {
+  describe("2. Decluttered Sidebar (Collections moved out of sidebar)", () => {
+    it("does not render expanded Collections section in sidebar", async () => {
       vi.spyOn(notesService, "fetchCollections").mockResolvedValue({
         collections: SAMPLE_COLLECTIONS,
         total: 2,
@@ -100,94 +100,10 @@ describe("Collections Feature Frontend Test Suite", () => {
       );
 
       await waitFor(() => {
-        expect(screen.getAllByText("Collections").length).toBeGreaterThan(0);
+        expect(screen.getByRole("navigation", { name: /main navigation/i })).toBeInTheDocument();
       });
 
-      expect(screen.getAllByText("DSA").length).toBeGreaterThan(0);
-      expect(screen.getAllByText("Placement Prep").length).toBeGreaterThan(0);
-    });
-
-    it("opens create collection modal and creates a collection", async () => {
-      const user = userEvent.setup();
-      vi.spyOn(notesService, "fetchCollections").mockResolvedValue({
-        collections: SAMPLE_COLLECTIONS,
-        total: 2,
-      });
-      const createSpy = vi.spyOn(notesService, "createCollection").mockResolvedValue({
-        id: "c011ec71-0003-4000-8000-000000000000",
-        name: "Web Dev",
-        noteCount: 0,
-      });
-
-      render(
-        <MemoryRouter initialEntries={["/dashboard"]}>
-          <CollectionsProvider>
-            <AppLayout />
-          </CollectionsProvider>
-        </MemoryRouter>
-      );
-
-      await waitFor(() => {
-        expect(screen.getAllByLabelText("Create collection").length).toBeGreaterThan(0);
-      });
-
-      const newButton = screen.getAllByLabelText("Create collection")[0];
-      await user.click(newButton);
-
-      expect(screen.getByRole("dialog")).toBeInTheDocument();
-      expect(screen.getByText("New Collection")).toBeInTheDocument();
-
-      const input = screen.getByLabelText(/Collection Name/i);
-      await user.type(input, "Web Dev");
-
-      const submitBtn = screen.getByRole("button", { name: "Create Collection" });
-      await user.click(submitBtn);
-
-      await waitFor(() => {
-        expect(createSpy).toHaveBeenCalledWith({
-          name: "Web Dev",
-          csrfToken: "test-csrf-token",
-        });
-      });
-    });
-
-    it("displays error in modal if collection creation fails with 409 Conflict", async () => {
-      const user = userEvent.setup();
-      vi.spyOn(notesService, "fetchCollections").mockResolvedValue({
-        collections: SAMPLE_COLLECTIONS,
-        total: 2,
-      });
-      vi.spyOn(notesService, "createCollection").mockRejectedValue({
-        status: 409,
-        message: "A collection with this name already exists.",
-      });
-
-      render(
-        <MemoryRouter initialEntries={["/dashboard"]}>
-          <CollectionsProvider>
-            <AppLayout />
-          </CollectionsProvider>
-        </MemoryRouter>
-      );
-
-      await waitFor(() => {
-        expect(screen.getAllByLabelText("Create collection").length).toBeGreaterThan(0);
-      });
-
-      const newButton = screen.getAllByLabelText("Create collection")[0];
-      await user.click(newButton);
-
-      const input = screen.getByLabelText(/Collection Name/i);
-      await user.type(input, "DSA");
-
-      const submitBtn = screen.getByRole("button", { name: "Create Collection" });
-      await user.click(submitBtn);
-
-      await waitFor(() => {
-        expect(
-          screen.getByText("A collection with this name already exists.")
-        ).toBeInTheDocument();
-      });
+      expect(screen.queryByRole("heading", { name: "Collections" })).not.toBeInTheDocument();
     });
   });
 

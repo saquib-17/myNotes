@@ -646,7 +646,7 @@ export default function NoteEditorPage() {
       />
 
       {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2.5 border-b border-[#E5E7EB]">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2.5 border-b border-[#E6EAF2]">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
@@ -1004,7 +1004,7 @@ export default function NoteEditorPage() {
 
               {/* Suggestions Dropdown */}
               {showSuggestions && tagInput.trim() && (
-                <div className="absolute left-0 top-full z-10 mt-1 max-h-40 w-52 overflow-y-auto rounded-lg border border-[#E5E7EB] bg-white p-1 shadow-lg">
+                <div className="absolute left-0 top-full z-10 mt-1 max-h-40 w-52 overflow-y-auto rounded-lg border border-[#E6EAF2] bg-white p-1 shadow-lg">
                   {allExistingTags
                     .filter(
                       (t) =>

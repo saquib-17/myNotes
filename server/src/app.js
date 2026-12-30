@@ -18,6 +18,9 @@ import dashboardRoutes from './routes/dashboard.routes.js';
 import workspacesRoutes from './routes/workspaces.routes.js';
 import searchRoutes from './routes/search.routes.js';
 import profileRoutes from './routes/profile.routes.js';
+import goalsRoutes from './routes/goals.routes.js';
+import calendarRoutes from './routes/calendar.routes.js';
+import budgetRoutes from './routes/budget.routes.js';
 import { getSessionOptions } from './config/session.config.js';
 import { getSessionStore } from './auth/sessionStore.js';
 
@@ -72,8 +75,12 @@ export function createApp({
   workspacesRouter,
   searchRouter,
   profileRouter,
+  goalsRouter,
+  calendarRouter,
+  budgetRouter,
 } = {}) {
   const app = express();
+  app.set('trust proxy', 1);
 
   // Security: Restrict CORS to known client origins rather than permissive wildcards
   const allowedOrigin = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
@@ -118,12 +125,16 @@ export function createApp({
     app.use('/api/questions', resolvedSessionMiddleware, questionsRouter || questionsRoutes);
     app.use('/api/documents', resolvedSessionMiddleware, documentsRouter || documentsRoutes);
     app.use('/api/revision-items', resolvedSessionMiddleware, revisionItemsRouter || revisionItemsRoutes);
+    app.use('/api/revision', resolvedSessionMiddleware, revisionItemsRouter || revisionItemsRoutes);
     app.use('/api/doubts', resolvedSessionMiddleware, doubtsRouter || doubtsRoutes);
     app.use('/api/journal', resolvedSessionMiddleware, journalRouter || journalRoutes);
     app.use('/api/dashboard', resolvedSessionMiddleware, dashboardRouter || dashboardRoutes);
     app.use('/api/workspaces', resolvedSessionMiddleware, workspacesRouter || workspacesRoutes);
     app.use('/api/search', resolvedSessionMiddleware, searchRouter || searchRoutes);
     app.use('/api/profile', resolvedSessionMiddleware, profileRouter || profileRoutes);
+    app.use('/api/goals', resolvedSessionMiddleware, goalsRouter || goalsRoutes);
+    app.use('/api/calendar', resolvedSessionMiddleware, calendarRouter || calendarRoutes);
+    app.use('/api/budget', resolvedSessionMiddleware, budgetRouter || budgetRoutes);
   } else {
     app.use('/api/auth', authRouter || authRoutes);
     app.use('/api/notes', notesRouter || notesRoutes);
@@ -133,12 +144,16 @@ export function createApp({
     app.use('/api/questions', questionsRouter || questionsRoutes);
     app.use('/api/documents', documentsRouter || documentsRoutes);
     app.use('/api/revision-items', revisionItemsRouter || revisionItemsRoutes);
+    app.use('/api/revision', revisionItemsRouter || revisionItemsRoutes);
     app.use('/api/doubts', doubtsRouter || doubtsRoutes);
     app.use('/api/journal', journalRouter || journalRoutes);
     app.use('/api/dashboard', dashboardRouter || dashboardRoutes);
     app.use('/api/workspaces', workspacesRouter || workspacesRoutes);
     app.use('/api/search', searchRouter || searchRoutes);
     app.use('/api/profile', profileRouter || profileRoutes);
+    app.use('/api/goals', goalsRouter || goalsRoutes);
+    app.use('/api/calendar', calendarRouter || calendarRoutes);
+    app.use('/api/budget', budgetRouter || budgetRoutes);
   }
 
   // Fallback for unknown API routes - returns structured JSON 404

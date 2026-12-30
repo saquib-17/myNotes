@@ -38,6 +38,7 @@ export default function WorkspacesPage() {
   const [workspaceToDelete, setWorkspaceToDelete] = useState(null);
   const [deleteError, setDeleteError] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [setDefaultError, setSetDefaultError] = useState(null);
 
   // Handle Switch
   const handleSwitch = (ws) => {
@@ -127,10 +128,11 @@ export default function WorkspacesPage() {
 
   // Set Default
   const handleSetDefault = async (id) => {
+    setSetDefaultError(null);
     try {
       await setAsDefault(id);
     } catch (err) {
-      alert(err?.message || "Failed to set default workspace.");
+      setSetDefaultError(err?.message || "Failed to set default workspace.");
     }
   };
 
@@ -155,9 +157,9 @@ export default function WorkspacesPage() {
         Organize your work into focused workspaces.
       </p>
 
-      {workspaceError && (
+      {(workspaceError || setDefaultError) && (
         <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
-          {workspaceError}
+          {setDefaultError || workspaceError}
         </div>
       )}
 
@@ -175,7 +177,7 @@ export default function WorkspacesPage() {
                 setCreateName(e.target.value);
                 if (createError) setCreateError(null);
               }}
-              placeholder="e.g. Placement Prep, College, Projects"
+              placeholder="e.g. Study, Work, Personal"
               maxLength={WORKSPACE_LIMITS.MAX_NAME_LENGTH}
               aria-label="New workspace name"
               disabled={isCreating}

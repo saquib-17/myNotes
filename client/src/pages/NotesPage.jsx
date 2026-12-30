@@ -317,11 +317,10 @@ export default function NotesPage() {
   return (
     <div className="space-y-4 sm:space-y-5 w-full">
       {/* Top Actions & Description */}
-      <div className="flex items-center justify-between gap-3 pb-0.5">
-        <div className="text-xs sm:text-sm text-slate-500">
-          <span>Your notes and documentation will live here.</span>
-        </div>
-
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-0.5">
+        <p className="text-xs text-[#667085]">
+          Your notes and documentation will live here.
+        </p>
         <div className="flex items-center gap-2">
           <Link
             to="/trash"

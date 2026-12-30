@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, useContext } from "react";
 import {
   useBlocker,
   UNSAFE_DataRouterContext,
+  useOutletContext,
 } from "react-router-dom";
 import { useAuth } from "../context/useAuth.js";
 import {
@@ -91,6 +92,7 @@ function SafeRouterBlocker({ shouldBlock, onBlockerStateChange }) {
  */
 export default function JournalPage() {
   const { getCsrfToken } = useAuth();
+  const outlet = useOutletContext();
   const todayStr = getTodayString();
 
   // Active Editor State
@@ -111,6 +113,20 @@ export default function JournalPage() {
   const shouldBlockNav = isDirty && !isSaving;
   const [routerBlocker, setRouterBlocker] = useState(null);
   const isNavBlocked = routerBlocker?.state === "blocked";
+
+  // Publish dirty and saving state to AppLayout shell for logout/workspace guards
+  useEffect(() => {
+    if (outlet?.setEditorDirty) {
+      outlet.setEditorDirty(isDirty);
+    }
+    if (outlet?.setEditorSaving) {
+      outlet.setEditorSaving(isSaving);
+    }
+    return () => {
+      if (outlet?.setEditorDirty) outlet.setEditorDirty(false);
+      if (outlet?.setEditorSaving) outlet.setEditorSaving(false);
+    };
+  }, [isDirty, isSaving, outlet]);
 
   // Date switch confirmation modal
   const [pendingSwitchDate, setPendingSwitchDate] = useState(null);
@@ -309,17 +325,21 @@ export default function JournalPage() {
     }
   };
 
+  const handleSaveRef = useRef(handleSave);
+  handleSaveRef.current = handleSave;
+
   // Keyboard shortcut Ctrl+S / Cmd+S
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (e.isComposing) return;
       if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) {
         e.preventDefault();
-        handleSave();
+        handleSaveRef.current();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  });
+  }, []);
 
   // ──────────────────────────────────────────────────────────────────────────
   // Soft-Delete Handler
@@ -580,7 +600,7 @@ export default function JournalPage() {
             </div>
 
             {/* Date Range Filters */}
-            <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[#E5E7EB]">
+            <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[#E6EAF2]">
               <div>
                 <label htmlFor="filter-from" className="block text-[10px] font-medium text-[#667085] mb-0.5">
                   From:
@@ -594,7 +614,7 @@ export default function JournalPage() {
                     setFilterFrom(e.target.value);
                     setHistoryOffset(0);
                   }}
-                  className="w-full px-2 py-1 text-xs bg-[#F1F4F9] border border-[#E5E7EB] rounded-lg text-[#182230]"
+                  className="w-full px-2 py-1 text-xs bg-[#F4F6FB] border border-[#E6EAF2] rounded-lg text-[#182230]"
                 />
               </div>
               <div>
@@ -610,7 +630,7 @@ export default function JournalPage() {
                     setFilterTo(e.target.value);
                     setHistoryOffset(0);
                   }}
-                  className="w-full px-2 py-1 text-xs bg-[#F1F4F9] border border-[#E5E7EB] rounded-lg text-[#182230]"
+                  className="w-full px-2 py-1 text-xs bg-[#F4F6FB] border border-[#E6EAF2] rounded-lg text-[#182230]"
                 />
               </div>
             </div>

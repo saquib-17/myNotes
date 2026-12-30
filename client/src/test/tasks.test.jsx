@@ -18,6 +18,8 @@ vi.mock("../context/useAuth.js", () => ({
   }),
 }));
 
+const FUTURE_DUE_DATE = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+
 const SAMPLE_TASKS = [
   {
     id: "7a540000-0001-4000-8000-000000000001",
@@ -36,7 +38,7 @@ const SAMPLE_TASKS = [
     details: null,
     status: "pending",
     priority: "medium",
-    dueDate: "2026-11-10",
+    dueDate: FUTURE_DUE_DATE,
     completedAt: null,
     createdAt: "2026-10-26T11:00:00.000Z",
     updatedAt: "2026-10-26T11:00:00.000Z",

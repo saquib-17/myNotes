@@ -394,11 +394,13 @@ describe('Revision & Doubts REST API & Repository Tests (Isolated Seams)', () =>
     const revisionItemsRouter = createRevisionItemsRouter({
       revisionItemRepository: mockRevisionRepo,
       requireAuthMiddleware: mockRequireAuth,
+      resolveWorkspace: async () => '00000000-0000-4000-8000-000000000001',
     });
 
     const doubtsRouter = createDoubtsRouter({
       doubtRepository: mockDoubtRepo,
       requireAuthMiddleware: mockRequireAuth,
+      resolveWorkspace: async () => '00000000-0000-4000-8000-000000000001',
     });
 
     app = createApp({

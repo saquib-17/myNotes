@@ -1129,6 +1129,12 @@ export async function createTask({
   status = 'pending',
   priority = 'none',
   dueDate = null,
+  isRecurring,
+  recurrenceRule,
+  recurrenceDays,
+  targetCount,
+  startTime,
+  endTime,
   csrfToken,
 } = {}) {
   validateClientTask({ title, details, dueDate, priority, status });
@@ -1149,6 +1155,12 @@ export async function createTask({
     priority,
     dueDate: dueDate && dueDate.trim().length > 0 ? dueDate.trim() : null,
   };
+  if (isRecurring !== undefined) payload.isRecurring = Boolean(isRecurring);
+  if (recurrenceRule !== undefined) payload.recurrenceRule = recurrenceRule || null;
+  if (recurrenceDays !== undefined) payload.recurrenceDays = recurrenceDays;
+  if (targetCount !== undefined) payload.targetCount = targetCount;
+  if (startTime !== undefined) payload.startTime = startTime || null;
+  if (endTime !== undefined) payload.endTime = endTime || null;
 
   const response = await fetch(TASKS_API_BASE, {
     method: 'POST',
@@ -1181,6 +1193,12 @@ export async function updateTask(
     status,
     priority,
     dueDate,
+    isRecurring,
+    recurrenceRule,
+    recurrenceDays,
+    targetCount,
+    startTime,
+    endTime,
     csrfToken,
   } = {}
 ) {
@@ -1205,6 +1223,12 @@ export async function updateTask(
   if (dueDate !== undefined) {
     payload.dueDate = dueDate && dueDate.trim().length > 0 ? dueDate.trim() : null;
   }
+  if (isRecurring !== undefined) payload.isRecurring = Boolean(isRecurring);
+  if (recurrenceRule !== undefined) payload.recurrenceRule = recurrenceRule || null;
+  if (recurrenceDays !== undefined) payload.recurrenceDays = recurrenceDays;
+  if (targetCount !== undefined) payload.targetCount = targetCount;
+  if (startTime !== undefined) payload.startTime = startTime || null;
+  if (endTime !== undefined) payload.endTime = endTime || null;
 
   const response = await fetch(`${TASKS_API_BASE}/${id}`, {
     method: 'PATCH',
@@ -2280,6 +2304,9 @@ export async function createRevisionItem({
   details = null,
   subject = null,
   status = 'pending',
+  intervalDays,
+  nextReviewAt,
+  sourceUrl,
   csrfToken,
 }) {
   validateClientRevisionItem({ title, details, subject, status });
@@ -2299,6 +2326,11 @@ export async function createRevisionItem({
     subject: subject && subject.trim().length > 0 ? subject.trim() : null,
     status: status ? status.toLowerCase().trim() : 'pending',
   };
+  if (intervalDays !== undefined) payload.intervalDays = intervalDays;
+  if (nextReviewAt !== undefined) payload.nextReviewAt = nextReviewAt;
+  if (sourceUrl !== undefined && sourceUrl !== null && sourceUrl.trim().length > 0) {
+    payload.sourceUrl = sourceUrl.trim();
+  }
 
   const response = await fetch(REVISION_API_BASE, {
     method: 'POST',
@@ -2330,6 +2362,9 @@ export async function updateRevisionItem(
     details,
     subject,
     status,
+    intervalDays,
+    nextReviewAt,
+    sourceUrl,
     csrfToken,
   } = {}
 ) {
@@ -2353,6 +2388,11 @@ export async function updateRevisionItem(
     payload.subject = subject && subject.trim().length > 0 ? subject.trim() : null;
   }
   if (status !== undefined) payload.status = status.toLowerCase().trim();
+  if (intervalDays !== undefined) payload.intervalDays = intervalDays;
+  if (nextReviewAt !== undefined) payload.nextReviewAt = nextReviewAt;
+  if (sourceUrl !== undefined) {
+    payload.sourceUrl = sourceUrl && sourceUrl.trim().length > 0 ? sourceUrl.trim() : null;
+  }
 
   const response = await fetch(`${REVISION_API_BASE}/${id}`, {
     method: 'PATCH',
@@ -3587,4 +3627,527 @@ export async function logoutOtherSessions({ csrfToken } = {}) {
   }
 
   return data;
+}
+
+
+/**
+ * Fetches today's recurring habits (with task_logs + streak) and due/overdue one-off tasks.
+ */
+export async function fetchTodayTasks(dateStr, signal) {
+  const params = new URLSearchParams();
+  if (dateStr) params.set("date", dateStr);
+  const qs = params.toString();
+  const response = await fetch(`${TASKS_API_BASE}/today${qs ? `?${qs}` : ""}`, {
+    method: "GET",
+    credentials: "include",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new ApiError(
+      data?.message || `Failed to load today's discipline tasks (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return data;
+}
+
+/**
+ * Upserts a daily completion log for a recurring habit/task.
+ */
+export async function logTaskCompletion(taskId, { date, completedCount, status } = {}, csrfToken) {
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (csrfToken) {
+    headers["X-Csrf-Token"] = csrfToken;
+  }
+  const payload = {};
+  if (date !== undefined) payload.date = date;
+  if (completedCount !== undefined) payload.completedCount = completedCount;
+  if (status !== undefined) payload.status = status;
+
+  const response = await fetch(`${TASKS_API_BASE}/${taskId}/log`, {
+    method: "POST",
+    credentials: "include",
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new ApiError(
+      data?.message || `Failed to log task completion (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return data;
+}
+
+/**
+ * Fetches revision items due for review on or before dateStr.
+ */
+export async function fetchDueRevisionItems(dateStr, signal) {
+  const params = new URLSearchParams();
+  if (dateStr) params.set("date", dateStr);
+  const qs = params.toString();
+  const response = await fetch(`/api/revision/due${qs ? `?${qs}` : ""}`, {
+    method: "GET",
+    credentials: "include",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new ApiError(
+      data?.message || `Failed to load due revision items (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return data;
+}
+
+/**
+ * Records a spaced-repetition review for a revision item.
+ */
+export async function reviewRevisionItem(id, { nextIntervalDays, mastered, date } = {}, csrfToken) {
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (csrfToken) {
+    headers["X-Csrf-Token"] = csrfToken;
+  }
+  const payload = {};
+  if (nextIntervalDays !== undefined) payload.nextIntervalDays = nextIntervalDays;
+  if (mastered !== undefined) payload.mastered = Boolean(mastered);
+  if (date !== undefined) payload.date = date;
+
+  const response = await fetch(`/api/revision/${id}/review`, {
+    method: "POST",
+    credentials: "include",
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new ApiError(
+      data?.message || `Failed to review revision item (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return data;
+}
+
+/**
+ * Fetches workspace goals (optionally filtered by month=YYYY-MM and status).
+ */
+export async function fetchGoals({ month, status } = {}, signal) {
+  const params = new URLSearchParams();
+  if (month) params.set("month", month);
+  if (status) params.set("status", status);
+  const qs = params.toString();
+  const response = await fetch(`/api/goals${qs ? `?${qs}` : ""}`, {
+    method: "GET",
+    credentials: "include",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new ApiError(
+      data?.message || `Failed to load goals (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return data;
+}
+
+/**
+ * Creates a new goal.
+ */
+export async function createGoal(payload, csrfToken) {
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (csrfToken) headers["X-Csrf-Token"] = csrfToken;
+
+  const response = await fetch("/api/goals", {
+    method: "POST",
+    credentials: "include",
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new ApiError(
+      data?.message || `Failed to create goal (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return data;
+}
+
+/**
+ * Updates an existing goal.
+ */
+export async function updateGoal(id, payload, csrfToken) {
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (csrfToken) headers["X-Csrf-Token"] = csrfToken;
+
+  const response = await fetch(`/api/goals/${id}`, {
+    method: "PATCH",
+    credentials: "include",
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new ApiError(
+      data?.message || `Failed to update goal (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return data;
+}
+
+/**
+ * Increments or decrements a goal's currentValue.
+ */
+export async function incrementGoal(id, { delta = 1 } = {}, csrfToken) {
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (csrfToken) headers["X-Csrf-Token"] = csrfToken;
+
+  const response = await fetch(`/api/goals/${id}/increment`, {
+    method: "POST",
+    credentials: "include",
+    headers,
+    body: JSON.stringify({ delta }),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new ApiError(
+      data?.message || `Failed to update goal progress (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return data;
+}
+
+/**
+ * Deletes a goal.
+ */
+export async function deleteGoal(id, csrfToken) {
+  const headers = {};
+  if (csrfToken) headers["X-Csrf-Token"] = csrfToken;
+
+  const response = await fetch(`/api/goals/${id}`, {
+    method: "DELETE",
+    credentials: "include",
+    headers,
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new ApiError(
+      data?.message || `Failed to delete goal (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return true;
+}
+
+/**
+ * Fetches calendar range summaries (habits, tasks, revisions, overlapping goals).
+ */
+export async function fetchCalendarRange(start, end, signal) {
+  const params = new URLSearchParams({ start, end });
+  const response = await fetch(`/api/calendar/range?${params.toString()}`, {
+    method: "GET",
+    credentials: "include",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new ApiError(
+      data?.message || `Failed to load calendar range (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return data;
+}
+
+/**
+ * Fetches full day agenda for a single date.
+ */
+export async function fetchCalendarDay(date, signal) {
+  const params = new URLSearchParams();
+  if (date) params.set("date", date);
+  const qs = params.toString();
+  const response = await fetch(`/api/calendar/day${qs ? `?${qs}` : ""}`, {
+    method: "GET",
+    credentials: "include",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new ApiError(
+      data?.message || `Failed to load day agenda (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return data;
+}
+
+/**
+ * Creates a calendar event (event, birthday, outing, or reminder).
+ */
+export async function createCalendarEvent(payload, csrfToken) {
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (csrfToken) headers["X-Csrf-Token"] = csrfToken;
+
+  const response = await fetch("/api/calendar/events", {
+    method: "POST",
+    credentials: "include",
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new ApiError(
+      data?.message || `Failed to create calendar event (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return data;
+}
+
+/**
+ * Updates an existing calendar event.
+ */
+export async function updateCalendarEvent(id, payload, csrfToken) {
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (csrfToken) headers["X-Csrf-Token"] = csrfToken;
+
+  const response = await fetch(`/api/calendar/events/${id}`, {
+    method: "PATCH",
+    credentials: "include",
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new ApiError(
+      data?.message || `Failed to update calendar event (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return data;
+}
+
+/**
+ * Deletes a calendar event.
+ */
+export async function deleteCalendarEvent(id, csrfToken) {
+  const headers = {};
+  if (csrfToken) headers["X-Csrf-Token"] = csrfToken;
+
+  const response = await fetch(`/api/calendar/events/${id}`, {
+    method: "DELETE",
+    credentials: "include",
+    headers,
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new ApiError(
+      data?.message || `Failed to delete calendar event (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return true;
+}
+
+/**
+ * Fetches monthly budget summary (remaining, dailySafeSpend, todaySpent, byCategory).
+ */
+export async function fetchBudgetSummary({ month, today } = {}, signal) {
+  const params = new URLSearchParams();
+  if (month) params.set("month", month);
+  if (today) params.set("today", today);
+  const qs = params.toString();
+  const response = await fetch(`/api/budget/summary${qs ? `?${qs}` : ""}`, {
+    method: "GET",
+    credentials: "include",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new ApiError(
+      data?.message || `Failed to load budget summary (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return data;
+}
+
+/**
+ * Upserts monthly budget limit & currency.
+ */
+export async function upsertBudget(payload, csrfToken) {
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (csrfToken) headers["X-Csrf-Token"] = csrfToken;
+
+  const response = await fetch("/api/budget", {
+    method: "PUT",
+    credentials: "include",
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new ApiError(
+      data?.message || `Failed to save budget (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return data;
+}
+
+/**
+ * Fetches expenses for a month with optional date/category/entryType filters.
+ */
+export async function fetchExpenses({ month, date, category, entryType } = {}, signal) {
+  const params = new URLSearchParams();
+  if (month) params.set("month", month);
+  if (date) params.set("date", date);
+  if (category) params.set("category", category);
+  if (entryType) params.set("entryType", entryType);
+  const qs = params.toString();
+  const response = await fetch(`/api/budget/expenses${qs ? `?${qs}` : ""}`, {
+    method: "GET",
+    credentials: "include",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new ApiError(
+      data?.message || `Failed to load expenses (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return data;
+}
+
+/**
+ * Creates a new expense entry.
+ */
+export async function createExpense(payload, csrfToken) {
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (csrfToken) headers["X-Csrf-Token"] = csrfToken;
+
+  const response = await fetch("/api/budget/expenses", {
+    method: "POST",
+    credentials: "include",
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new ApiError(
+      data?.message || `Failed to create expense (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return data;
+}
+
+/**
+ * Updates an existing expense entry.
+ */
+export async function updateExpense(id, payload, csrfToken) {
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (csrfToken) headers["X-Csrf-Token"] = csrfToken;
+
+  const response = await fetch(`/api/budget/expenses/${id}`, {
+    method: "PATCH",
+    credentials: "include",
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new ApiError(
+      data?.message || `Failed to update expense (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return data;
+}
+
+/**
+ * Deletes an expense entry.
+ */
+export async function deleteExpense(id, csrfToken) {
+  const headers = {};
+  if (csrfToken) headers["X-Csrf-Token"] = csrfToken;
+
+  const response = await fetch(`/api/budget/expenses/${id}`, {
+    method: "DELETE",
+    credentials: "include",
+    headers,
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new ApiError(
+      data?.message || `Failed to delete expense (HTTP ${response.status})`,
+      response.status,
+      data?.code || data?.error
+    );
+  }
+  return true;
 }

@@ -7,6 +7,8 @@ import {
   markRevisionItemRevised,
   reopenRevisionItem,
   deleteRevisionItem,
+  fetchDueRevisionItems,
+  reviewRevisionItem,
   fetchDoubts,
   createDoubt,
   updateDoubt,
@@ -19,6 +21,14 @@ import {
 import EmptyState from "../components/EmptyState.jsx";
 
 const PAGE_SIZE = 20;
+
+function getTodayString() {
+  const d = new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
 function formatTimestamp(isoString) {
   if (!isoString) return null;
@@ -70,8 +80,13 @@ export default function RevisionPage() {
   // Revision Quick-Add State
   const [revQuickTitle, setRevQuickTitle] = useState("");
   const [revQuickSubject, setRevQuickSubject] = useState("");
+  const [revQuickIntervalDays, setRevQuickIntervalDays] = useState(3);
   const [revQuickSubmitting, setRevQuickSubmitting] = useState(false);
   const [revQuickError, setRevQuickError] = useState(null);
+
+  // Due Today Queue State
+  const [dueRevisionItems, setDueRevisionItems] = useState([]);
+  const [reviewingIds, setReviewingIds] = useState(() => new Set());
 
   // Revision Form Modal (Create / Edit)
   const [showRevModal, setShowRevModal] = useState(false);
@@ -197,6 +212,23 @@ export default function RevisionPage() {
     [revisionOffset, revStatusFilter, revSubjectFilter, revDebouncedQuery]
   );
 
+  const loadDueRevision = useCallback(async (signal) => {
+    try {
+      const data = await fetchDueRevisionItems(getTodayString(), signal);
+      if (!signal?.aborted && data) {
+        setDueRevisionItems(data.items || []);
+      }
+    } catch {
+      // Non-blocking: Due queue degrades gracefully
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadDueRevision(controller.signal);
+    return () => controller.abort();
+  }, [loadDueRevision]);
+
   const loadDoubts = useCallback(
     async (signal) => {
       const currentGen = ++doubtFetchGenRef.current;
@@ -261,21 +293,53 @@ export default function RevisionPage() {
 
     try {
       const csrf = await getCsrfToken();
+      const createPayload = {
+        title,
+        subject: revQuickSubject.trim() || undefined,
+      };
+      if (revQuickIntervalDays !== 3) {
+        createPayload.intervalDays = revQuickIntervalDays;
+      }
       await createRevisionItem(
-        {
-          title,
-          subject: revQuickSubject.trim() || undefined,
-        },
+        createPayload,
         csrf
       );
       setRevQuickTitle("");
       setRevQuickSubject("");
+      setRevQuickIntervalDays(3);
       setRevisionOffset(0);
-      await loadRevisionItems();
+      await Promise.all([loadRevisionItems(), loadDueRevision()]);
     } catch (err) {
       setRevQuickError(err.message || "Failed to create revision item.");
     } finally {
       setRevQuickSubmitting(false);
+    }
+  };
+
+  const handleOneTapReview = async (item, { nextIntervalDays, mastered = false }) => {
+    if (reviewingIds.has(item.id)) return;
+    setReviewingIds((prev) => new Set(prev).add(item.id));
+    setOperationError(null);
+    try {
+      const csrf = await getCsrfToken();
+      await reviewRevisionItem(
+        item.id,
+        {
+          nextIntervalDays,
+          mastered,
+          date: getTodayString(),
+        },
+        csrf
+      );
+      await Promise.all([loadDueRevision(), loadRevisionItems()]);
+    } catch (err) {
+      setOperationError(err?.message || "Failed to record revision review.");
+    } finally {
+      setReviewingIds((prev) => {
+        const copy = new Set(prev);
+        copy.delete(item.id);
+        return copy;
+      });
     }
   };
 
@@ -571,7 +635,7 @@ export default function RevisionPage() {
         <div>
           <p className="text-xs sm:text-sm text-slate-600">Track spaced repetition and revision schedules.</p>
           <p className="text-[11px] text-slate-400 mt-0.5">
-            Keep track of core placement topics to revisit and track questions and doubts until resolved.
+            Keep track of topics to revisit and track open questions and doubts until resolved.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -618,7 +682,7 @@ export default function RevisionPage() {
       )}
 
       {/* Tabs Switcher */}
-      <div className="flex border-b border-[#E6EAF2]" role="tablist" aria-label="Revision and Doubts Sections">
+      <div className="flex flex-wrap border-b border-[#E6EAF2]" role="tablist" aria-label="Revision and Doubts Sections">
         <button
           type="button"
           role="tab"
@@ -676,48 +740,141 @@ export default function RevisionPage() {
       {/* ─────────────────────────────────────────────────────────────────── */}
       {activeTab === "revision" && (
         <div id="panel-revision" role="tabpanel" aria-labelledby="tab-revision" className="space-y-4 sm:space-y-5">
+          {/* Due Today Queue */}
+          {dueRevisionItems.length > 0 && (
+            <section
+              aria-labelledby="due-today-revision-heading"
+              className="rounded-2xl border border-[#C7D7FE] bg-[#EEF3FF]/60 p-3.5 sm:p-4 shadow-xs space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 id="due-today-revision-heading" className="text-sm font-bold text-[#111827]">
+                    Due Today
+                  </h2>
+                  <span className="rounded-full bg-[#365CF5] px-2.5 py-0.5 text-2xs font-semibold text-white">
+                    {dueRevisionItems.length} due
+                  </span>
+                </div>
+                <span className="text-2xs text-[#667085]">Tap an interval to reschedule</span>
+              </div>
+
+              <div className="space-y-2.5">
+                {dueRevisionItems.map((item) => {
+                  const isBusy = reviewingIds.has(item.id);
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-[#E6EAF2] bg-white p-3"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-semibold text-[#111827]">{item.title}</span>
+                          {item.subject && (
+                            <span className="rounded-full bg-[#EEF3FF] px-2 py-0.5 text-2xs font-medium text-[#2948D8]">
+                              {item.subject}
+                            </span>
+                          )}
+                          {item.reviewCount > 0 && (
+                            <span className="text-2xs text-[#667085]">
+                              Reviewed {item.reviewCount}×
+                            </span>
+                          )}
+                        </div>
+                        {item.nextReviewAt && (
+                          <p className="text-2xs text-[#667085]">Scheduled: {item.nextReviewAt}</p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {[3, 7, 14, 30].map((days) => (
+                          <button
+                            key={days}
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleOneTapReview(item, { nextIntervalDays: days })}
+                            className="min-h-[38px] rounded-lg border border-[#DCE3EF] bg-[#F7F9FD] px-2.5 text-xs font-semibold text-[#2948D8] hover:bg-[#EEF3FF] hover:border-[#365CF5] disabled:opacity-50 transition-colors cursor-pointer"
+                          >
+                            +{days}d
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleOneTapReview(item, { mastered: true })}
+                          className="min-h-[38px] rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors cursor-pointer"
+                        >
+                          Mastered
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           {/* Quick Add Bar */}
           <form
             onSubmit={handleQuickAddRevision}
-            className="p-2.5 sm:p-3 bg-slate-50/70 border border-slate-200/90 rounded-xl flex flex-col md:flex-row gap-2.5 items-stretch md:items-center shadow-2xs"
+            className="p-2.5 sm:p-3 bg-slate-50/70 border border-slate-200/90 rounded-xl space-y-2.5 shadow-2xs"
           >
-            <div className="flex-1">
-              <label htmlFor="rev-quick-title" className="sr-only">
-                Topic Title
-              </label>
-              <input
-                id="rev-quick-title"
-                type="text"
-                value={revQuickTitle}
-                onChange={(e) => setRevQuickTitle(e.target.value)}
-                maxLength={REVISION_ITEM_LIMITS.MAX_TITLE_LENGTH}
-                placeholder="Quick add topic to revise (e.g. Graph BFS vs DFS edge cases)..."
-                disabled={revQuickSubmitting}
-                className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-[#DCE3EF] rounded-xl text-[#111827] placeholder-[#8A94A6] focus:outline-none focus:ring-1 focus:ring-[#A5B4FC]/40 focus:border-[#365CF5]"
-              />
+            <div className="flex flex-col md:flex-row gap-2.5 items-stretch md:items-center">
+              <div className="flex-1">
+                <label htmlFor="rev-quick-title" className="sr-only">
+                  Topic Title
+                </label>
+                <input
+                  id="rev-quick-title"
+                  type="text"
+                  value={revQuickTitle}
+                  onChange={(e) => setRevQuickTitle(e.target.value)}
+                  maxLength={REVISION_ITEM_LIMITS.MAX_TITLE_LENGTH}
+                  placeholder="Topic or concept to review..."
+                  disabled={revQuickSubmitting}
+                  className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-[#DCE3EF] rounded-xl text-[#111827] placeholder-[#8A94A6] focus:outline-none focus:ring-1 focus:ring-[#A5B4FC]/40 focus:border-[#365CF5]"
+                />
+              </div>
+              <div className="w-full md:w-44">
+                <label htmlFor="rev-quick-subject" className="sr-only">
+                  Subject (Optional)
+                </label>
+                <input
+                  id="rev-quick-subject"
+                  type="text"
+                  value={revQuickSubject}
+                  onChange={(e) => setRevQuickSubject(e.target.value)}
+                  maxLength={REVISION_ITEM_LIMITS.MAX_SUBJECT_LENGTH}
+                  placeholder="Category or topic (optional)"
+                  disabled={revQuickSubmitting}
+                  className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-[#DCE3EF] rounded-xl text-[#111827] placeholder-[#8A94A6] focus:outline-none focus:ring-1 focus:ring-[#A5B4FC]/40 focus:border-[#365CF5]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={revQuickSubmitting || !revQuickTitle.trim()}
+                className="px-4 py-2 text-xs font-semibold bg-[#365CF5] text-white rounded-xl hover:bg-[#2848D8] disabled:opacity-50 transition-colors shadow-xs whitespace-nowrap cursor-pointer"
+              >
+                {revQuickSubmitting ? "Adding..." : "Add Topic"}
+              </button>
             </div>
-            <div className="w-full md:w-44">
-              <label htmlFor="rev-quick-subject" className="sr-only">
-                Subject (Optional)
-              </label>
-              <input
-                id="rev-quick-subject"
-                type="text"
-                value={revQuickSubject}
-                onChange={(e) => setRevQuickSubject(e.target.value)}
-                maxLength={REVISION_ITEM_LIMITS.MAX_SUBJECT_LENGTH}
-                placeholder="Subject (e.g. DSA)"
-                disabled={revQuickSubmitting}
-                className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-[#DCE3EF] rounded-xl text-[#111827] placeholder-[#8A94A6] focus:outline-none focus:ring-1 focus:ring-[#A5B4FC]/40 focus:border-[#365CF5]"
-              />
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-2xs font-medium text-[#667085] mr-1">Next review:</span>
+              {[3, 7, 14, 30].map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  onClick={() => setRevQuickIntervalDays(days)}
+                  className={`min-h-[30px] rounded-lg px-2.5 text-2xs font-semibold border transition-colors cursor-pointer ${
+                    revQuickIntervalDays === days
+                      ? "bg-[#EEF3FF] border-[#365CF5] text-[#2948D8]"
+                      : "bg-white border-[#DCE3EF] text-[#667085] hover:text-[#111827]"
+                  }`}
+                >
+                  +{days}d
+                </button>
+              ))}
             </div>
-            <button
-              type="submit"
-              disabled={revQuickSubmitting || !revQuickTitle.trim()}
-              className="px-4 py-2 text-xs font-semibold bg-[#365CF5] text-white rounded-xl hover:bg-[#2848D8] disabled:opacity-50 transition-colors shadow-xs whitespace-nowrap cursor-pointer"
-            >
-              {revQuickSubmitting ? "Adding..." : "Add Topic"}
-            </button>
           </form>
 
           {revQuickError && (
@@ -1024,7 +1181,7 @@ export default function RevisionPage() {
                 value={doubtQuickQuestion}
                 onChange={(e) => setDoubtQuickQuestion(e.target.value)}
                 maxLength={DOUBT_LIMITS.MAX_QUESTION_LENGTH}
-                placeholder="Ask or record a doubt (e.g. Why does volatile not guarantee atomicity in Java?)..."
+                placeholder="Ask or record a question or doubt..."
                 disabled={doubtQuickSubmitting}
                 className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent"
               />
@@ -1039,7 +1196,7 @@ export default function RevisionPage() {
                 value={doubtQuickSubject}
                 onChange={(e) => setDoubtQuickSubject(e.target.value)}
                 maxLength={DOUBT_LIMITS.MAX_SUBJECT_LENGTH}
-                placeholder="Subject (e.g. Java)"
+                placeholder="Category or topic (optional)"
                 disabled={doubtQuickSubmitting}
                 className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent"
               />
@@ -1358,7 +1515,7 @@ export default function RevisionPage() {
                   value={revFormTitle}
                   onChange={(e) => setRevFormTitle(e.target.value)}
                   maxLength={REVISION_ITEM_LIMITS.MAX_TITLE_LENGTH}
-                  placeholder="e.g. Dynamic Programming (0/1 Knapsack variations)"
+                  placeholder="Topic or concept to review"
                   className="w-full px-3 py-2 text-sm bg-white border border-[#DCE3EF] rounded-xl text-[#182230] focus:outline-none focus:ring-1 focus:ring-[#365CF5] focus:border-[#365CF5]"
                 />
                 <span className="text-[10px] text-[#8A94A6] mt-1 block">
@@ -1376,7 +1533,7 @@ export default function RevisionPage() {
                   value={revFormSubject}
                   onChange={(e) => setRevFormSubject(e.target.value)}
                   maxLength={REVISION_ITEM_LIMITS.MAX_SUBJECT_LENGTH}
-                  placeholder="e.g. Algorithms"
+                  placeholder="Category or topic (optional)"
                   className="w-full px-3 py-2 text-sm bg-white border border-[#DCE3EF] rounded-xl text-[#182230] focus:outline-none focus:ring-1 focus:ring-[#365CF5] focus:border-[#365CF5]"
                 />
               </div>
@@ -1391,7 +1548,7 @@ export default function RevisionPage() {
                   value={revFormDetails}
                   onChange={(e) => setRevFormDetails(e.target.value)}
                   maxLength={REVISION_ITEM_LIMITS.MAX_DETAILS_LENGTH}
-                  placeholder="Key edge cases, formulas, or tricky interview questions to remember..."
+                  placeholder="Key notes, summary, or details to remember..."
                   className="w-full px-3 py-2 text-sm bg-white border border-[#DCE3EF] rounded-xl text-[#182230] focus:outline-none focus:ring-1 focus:ring-[#365CF5] focus:border-[#365CF5]"
                 />
                 <span className="text-[10px] text-[#8A94A6] mt-1 block">
@@ -1536,7 +1693,7 @@ export default function RevisionPage() {
                   value={doubtFormQuestion}
                   onChange={(e) => setDoubtFormQuestion(e.target.value)}
                   maxLength={DOUBT_LIMITS.MAX_QUESTION_LENGTH}
-                  placeholder="e.g. Why does synchronized block require an object monitor?"
+                  placeholder="Enter your question or doubt"
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
                 />
                 <span className="text-[10px] text-slate-400 mt-1 block">
@@ -1554,7 +1711,7 @@ export default function RevisionPage() {
                   value={doubtFormSubject}
                   onChange={(e) => setDoubtFormSubject(e.target.value)}
                   maxLength={DOUBT_LIMITS.MAX_SUBJECT_LENGTH}
-                  placeholder="e.g. Java Concurrency"
+                  placeholder="Category or topic (optional)"
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
                 />
               </div>
@@ -1569,7 +1726,7 @@ export default function RevisionPage() {
                   value={doubtFormDetails}
                   onChange={(e) => setDoubtFormDetails(e.target.value)}
                   maxLength={DOUBT_LIMITS.MAX_DETAILS_LENGTH}
-                  placeholder="Where did you encounter this? Code snippet or link context..."
+                  placeholder="Where did you encounter this? Notes or link context..."
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
                 />
               </div>

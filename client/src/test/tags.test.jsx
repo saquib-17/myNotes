@@ -85,8 +85,8 @@ describe("Tags Feature Frontend Test Suite", () => {
     });
   });
 
-  describe("2. Sidebar Tags Navigation & Modal", () => {
-    it("renders tags section in sidebar with note count", async () => {
+  describe("2. Decluttered Sidebar (Tags moved out of sidebar)", () => {
+    it("does not render expanded Tags section in sidebar", async () => {
       vi.spyOn(notesService, "fetchCollections").mockResolvedValue({
         collections: [],
         total: 0,
@@ -104,50 +104,10 @@ describe("Tags Feature Frontend Test Suite", () => {
       );
 
       await waitFor(() => {
-        expect(screen.getAllByText("react")[0]).toBeInTheDocument();
-        expect(screen.getAllByText("interview")[0]).toBeInTheDocument();
-      });
-    });
-
-    it("opens create tag modal, validates name, and submits successfully", async () => {
-      const user = userEvent.setup();
-      vi.spyOn(notesService, "fetchCollections").mockResolvedValue({
-        collections: [],
-        total: 0,
-      });
-      vi.spyOn(notesService, "fetchTags").mockResolvedValue(SAMPLE_TAGS);
-      const createTagSpy = vi.spyOn(notesService, "createTag").mockResolvedValue({
-        id: "70000000-0003-4000-8000-000000000000",
-        name: "testing",
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        expect(screen.getByRole("navigation", { name: /main navigation/i })).toBeInTheDocument();
       });
 
-      render(
-        <MemoryRouter initialEntries={["/dashboard"]}>
-          <CollectionsProvider>
-            <TagsProvider>
-              <AppLayout />
-            </TagsProvider>
-          </CollectionsProvider>
-        </MemoryRouter>
-      );
-
-      const createButtons = screen.getAllByRole("button", { name: "Create tag" });
-      await user.click(createButtons[0]);
-
-      expect(screen.getByRole("heading", { name: "New Tag" })).toBeInTheDocument();
-
-      const input = screen.getByLabelText(/Tag Name/i);
-      await user.type(input, "testing");
-
-      const submitBtn = screen.getByRole("button", { name: "Create Tag" });
-      await user.click(submitBtn);
-
-      expect(createTagSpy).toHaveBeenCalledWith({
-        name: "testing",
-        csrfToken: "test-csrf-token",
-      });
+      expect(screen.queryByRole("heading", { name: "Tags" })).not.toBeInTheDocument();
     });
   });
 

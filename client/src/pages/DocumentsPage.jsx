@@ -727,7 +727,7 @@ export default function DocumentsPage() {
                   maxLength={DOCUMENT_LIMITS.MAX_TITLE_LENGTH}
                   value={formTitle}
                   onChange={(e) => setFormTitle(e.target.value)}
-                  placeholder="e.g. React Official Documentation"
+                  placeholder="Document or resource title"
                   className="w-full rounded-xl border border-[#DCE3EF] bg-white px-3 py-2 text-xs text-[#182230] placeholder-[#8A94A6] focus:border-[#365CF5] focus:outline-none focus:ring-1 focus:ring-[#365CF5]"
                 />
               </div>
@@ -781,7 +781,7 @@ export default function DocumentsPage() {
                     maxLength={DOCUMENT_LIMITS.MAX_TOPIC_LENGTH}
                     value={formTopic}
                     onChange={(e) => setFormTopic(e.target.value)}
-                    placeholder="e.g. Frontend Architecture"
+                    placeholder="Category or topic (optional)"
                     className="w-full rounded-xl border border-[#DCE3EF] bg-white px-3 py-2 text-xs text-[#182230] placeholder-[#8A94A6] focus:border-[#365CF5] focus:outline-none focus:ring-1 focus:ring-[#365CF5]"
                   />
                 </div>

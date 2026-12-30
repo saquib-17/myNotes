@@ -5,7 +5,6 @@ import { MemoryRouter, Routes, Route } from "react-router-dom";
 import RevisionPage from "../pages/RevisionPage.jsx";
 import DocumentsPage from "../pages/DocumentsPage.jsx";
 import TasksPage from "../pages/TasksPage.jsx";
-import DashboardPage from "../pages/DashboardPage.jsx";
 import ProtectedRoute from "../components/ProtectedRoute.jsx";
 import * as notesService from "../services/notes.service.js";
 
@@ -163,30 +162,26 @@ describe("Cross-Feature Stability and UX Consistency Test Suite", () => {
       expect(docLink).toHaveAttribute("href", "https://www.postgresql.org/docs/");
     });
 
-    it("ensures dashboard recent document links use safe target='_blank' and rel='noopener noreferrer'", async () => {
-      vi.spyOn(notesService, "fetchDashboardOverview").mockResolvedValue({
-        date: "2026-10-28",
-        user: { id: "user-100", name: "Audit User", email: "audit@example.com" },
-        stats: {},
-        today: {},
-        focus: {},
-        recent: {
-          documents: [
-            {
-              id: "doc-2",
-              title: "React 19 Documentation",
-              url: "https://react.dev",
-              category: "documentation",
-              favorite: true,
-            },
-          ],
-        },
+    it("ensures document links use safe target='_blank' and rel='noopener noreferrer'", async () => {
+      vi.spyOn(notesService, "fetchDocuments").mockResolvedValue({
+        documents: [
+          {
+            id: "doc-2",
+            title: "React 19 Documentation",
+            url: "https://react.dev",
+            category: "documentation",
+            favorite: true,
+            updatedAt: "2026-10-28T05:00:00Z",
+          },
+        ],
+        total: 1,
+        hasMore: false,
       });
 
       render(
-        <MemoryRouter initialEntries={["/dashboard"]}>
+        <MemoryRouter initialEntries={["/documents"]}>
           <Routes>
-            <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
+            <Route path="/documents" element={<ProtectedRoute><DocumentsPage /></ProtectedRoute>} />
           </Routes>
         </MemoryRouter>
       );

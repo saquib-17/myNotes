@@ -60,6 +60,12 @@
   --color-rose-200: #fecaca;
   --color-rose-700: #d14343;    /* Error: #D14343 */
   --color-rose-800: #991b1b;
+
+  /* Compact Typography Sizes */
+  --text-2xs: 0.6875rem;        /* 11px */
+  --text-2xs--line-height: 1rem;
+  --text-3xs: 0.625rem;         /* 10px */
+  --text-3xs--line-height: 0.875rem;
 }
 
 /* Base accessibility focus outlines */

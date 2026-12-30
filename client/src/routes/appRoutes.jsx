@@ -22,6 +22,9 @@ import SettingsPage from "../pages/SettingsPage.jsx";
 import TrashPage from "../pages/TrashPage.jsx";
 import CollectionNotesPage from "../pages/CollectionNotesPage.jsx";
 import TagNotesPage from "../pages/TagNotesPage.jsx";
+import CalendarPage from "../pages/CalendarPage.jsx";
+import GoalsPage from "../pages/GoalsPage.jsx";
+import BudgetPage from "../pages/BudgetPage.jsx";
 import NotFoundPage from "../pages/NotFoundPage.jsx";
 
 /**
@@ -54,6 +57,9 @@ export const appRoutes = [
       { path: "documents", element: <DocumentsPage /> },
       { path: "tasks", element: <TasksPage /> },
       { path: "inbox", element: <InboxPage /> },
+      { path: "calendar", element: <CalendarPage /> },
+      { path: "goals", element: <GoalsPage /> },
+      { path: "budget", element: <BudgetPage /> },
       { path: "workspaces", element: <WorkspacesPage /> },
       { path: "revision", element: <RevisionPage /> },
       { path: "journal", element: <JournalPage /> },

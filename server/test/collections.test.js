@@ -308,12 +308,14 @@ describe('Collections REST API & Note Integration Tests (Isolated Seams)', () =>
       noteRepository: mockNoteRepo,
       collectionRepository: mockCollectionRepo,
       requireAuthMiddleware: mockAuthMiddleware,
+      resolveWorkspace: async () => '00000000-0000-4000-8000-000000000001',
     });
 
     const collectionsRouter = createCollectionsRouter({
       collectionRepository: mockCollectionRepo,
       noteRepository: mockNoteRepo,
       requireAuthMiddleware: mockAuthMiddleware,
+      resolveWorkspace: async () => '00000000-0000-4000-8000-000000000001',
     });
 
     app = createApp({

@@ -4,17 +4,24 @@ import { useAuth } from "../context/useAuth.js";
 import { useCollections } from "../context/useCollections.js";
 import { useTags } from "../context/useTags.js";
 import { useWorkspace } from "../context/useWorkspace.js";
-import { TAG_LIMITS, WORKSPACE_LIMITS } from "../services/notes.service.js";
+import { TAG_LIMITS, WORKSPACE_LIMITS, createTask, createRevisionItem } from "../services/notes.service.js";
 import PageHeader from "../components/PageHeader.jsx";
 import { NAV_GROUPS, getRouteMetadata } from "../constants/routes.js";
 
+function getSafeProfileLabel(user, fallback = "Account") {
+  const raw = (user?.displayName || user?.name || "").trim();
+  if (!raw || raw.includes("@")) return fallback;
+  const emailPrefix = user?.email ? user.email.split("@")[0].trim().toLowerCase() : "";
+  if (emailPrefix && raw.toLowerCase() === emailPrefix) return fallback;
+  return raw;
+}
+
 /**
- * Inline SVG icons for the 9 approved routes.
+ * Inline SVG icons for navigation routes.
  * Clean, lightweight, 0 dependencies, accessible.
- * Midnight Indigo theme styling.
  */
 function NavIcon({ name }) {
-  const className = "h-4 w-4 flex-shrink-0 text-[#667085] transition-colors group-hover:text-[#111827] group-[.active]:text-[#2948D8]";
+  const className = "h-4 w-4 flex-shrink-0 text-[#667085] transition-colors group-hover:text-[#111827] group-[.active]:text-[#365CF5]";
   switch (name) {
     case "Today":
       return (
@@ -50,6 +57,24 @@ function NavIcon({ name }) {
       return (
         <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
           <path strokeLinecap="round" strokeLinejoin="round" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
+        </svg>
+      );
+    case "Calendar":
+      return (
+        <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" />
+        </svg>
+      );
+    case "Goals":
+      return (
+        <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+        </svg>
+      );
+    case "Budget":
+      return (
+        <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z" />
         </svg>
       );
     case "Workspaces":
@@ -95,7 +120,7 @@ function NavIcon({ name }) {
  * and dark mode support with accessible contrast.
  */
 export default function AppLayout() {
-  const { user, logout } = useAuth();
+  const { user, logout, getCsrfToken } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -109,14 +134,14 @@ export default function AppLayout() {
   const [showLogoutConfirmModal, setShowLogoutConfirmModal] = useState(false);
 
   // Collections state
-  const { collections, createCollection } = useCollections();
+  const { createCollection } = useCollections();
   const [showCreateCollectionModal, setShowCreateCollectionModal] = useState(false);
   const [createCollectionInput, setCreateCollectionInput] = useState("");
   const [createCollectionError, setCreateCollectionError] = useState(null);
   const [isSubmittingCollection, setIsSubmittingCollection] = useState(false);
 
   // Tags state
-  const { tags, createTag } = useTags();
+  const { createTag } = useTags();
   const [showCreateTagModal, setShowCreateTagModal] = useState(false);
   const [createTagInput, setCreateTagInput] = useState("");
   const [createTagError, setCreateTagError] = useState(null);
@@ -232,14 +257,68 @@ export default function AppLayout() {
   const [manageDeleteError, setManageDeleteError] = useState(null);
   const [isManageDeleting, setIsManageDeleting] = useState(false);
 
+  // Mobile Quick Add Bottom Sheet state
+  const [isQuickSheetOpen, setIsQuickSheetOpen] = useState(false);
+  const [quickSheetMode, setQuickSheetMode] = useState("task"); // 'task' | 'revision'
+  const [quickSheetTitle, setQuickSheetTitle] = useState("");
+  const [quickSheetIsRecurring, setQuickSheetIsRecurring] = useState(false);
+  const [quickSheetSubject, setQuickSheetSubject] = useState("");
+  const [quickSheetIntervalDays, setQuickSheetIntervalDays] = useState(3);
+  const [quickSheetSubmitting, setQuickSheetSubmitting] = useState(false);
+  const [quickSheetError, setQuickSheetError] = useState(null);
+
+  const handleOpenQuickSheet = () => {
+    setQuickSheetError(null);
+    setIsQuickSheetOpen(true);
+  };
+
+  const handleQuickSheetSubmit = async (e) => {
+    e.preventDefault();
+    const trimmed = quickSheetTitle.trim();
+    if (!trimmed) {
+      setQuickSheetError("Title is required.");
+      return;
+    }
+    setQuickSheetSubmitting(true);
+    setQuickSheetError(null);
+    try {
+      const csrf = getCsrfToken ? await getCsrfToken() : null;
+      if (quickSheetMode === "task") {
+        await createTask({
+          title: trimmed,
+          isRecurring: quickSheetIsRecurring,
+          recurrenceRule: quickSheetIsRecurring ? "daily" : undefined,
+          csrfToken: csrf,
+        });
+      } else {
+        await createRevisionItem({
+          title: trimmed,
+          subject: quickSheetSubject.trim() || null,
+          intervalDays: quickSheetIntervalDays,
+          csrfToken: csrf,
+        });
+      }
+      setQuickSheetTitle("");
+      setQuickSheetSubject("");
+      setIsQuickSheetOpen(false);
+      navigate(quickSheetMode === "task" ? "/tasks" : "/revision");
+    } catch (err) {
+      setQuickSheetError(err?.message || "Failed to save quick item.");
+    } finally {
+      setQuickSheetSubmitting(false);
+    }
+  };
+
   // Global search input state & debounced navigation
   const [globalSearchTerm, setGlobalSearchTerm] = useState("");
 
-  // If currently on /search, sync input with ?q= param
+  // Sync header search input with URL (?q= on /search, cleared when navigating elsewhere)
   useEffect(() => {
     if (location.pathname === "/search") {
       const searchParams = new URLSearchParams(location.search);
       setGlobalSearchTerm(searchParams.get("q") || "");
+    } else {
+      setGlobalSearchTerm("");
     }
   }, [location.pathname, location.search]);
 
@@ -492,7 +571,7 @@ export default function AppLayout() {
       {NAV_GROUPS.map((group) => (
         <div key={group.title} className="space-y-0.5">
           {!isCollapsed && (
-            <h2 className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-[#8A94A6] mb-1">
+            <h2 className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-[#667085] mb-1">
               {group.title}
             </h2>
           )}
@@ -507,7 +586,7 @@ export default function AppLayout() {
                 className={({ isActive }) =>
                   `group flex items-center ${isCollapsed ? "justify-center px-2" : "gap-2.5 px-2.5"} py-2 rounded-xl text-xs font-medium transition-colors ${isActive
                     ? "active bg-[#E2E8FF] text-[#2948D8] font-semibold"
-                    : "text-[#667085] hover:bg-[#F4F6FB] hover:text-[#111827]"
+                    : "text-[#344054] hover:bg-[#F1F4F9] hover:text-[#111827]"
                   }`
                 }
               >
@@ -519,176 +598,8 @@ export default function AppLayout() {
         </div>
       ))}
 
-      {/* Collections section */}
-      <div className="space-y-0.5">
-        {!isCollapsed ? (
-          <div className="flex items-center justify-between px-2.5">
-            <h2 className="text-[10px] font-semibold uppercase tracking-wider text-[#8A94A6]">
-              Collections
-            </h2>
-            <button
-              type="button"
-              onClick={() => {
-                setCreateCollectionInput("");
-                setCreateCollectionError(null);
-                setShowCreateCollectionModal(true);
-              }}
-              className="flex h-5 items-center gap-1 rounded px-1.5 text-[10px] font-medium text-[#365CF5] hover:text-[#2848D8] hover:bg-[#EEF3FF]"
-              aria-label="Create collection"
-              title="Create collection"
-            >
-              <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-              </svg>
-              <span>New</span>
-            </button>
-          </div>
-        ) : (
-          <div className="my-1 border-t border-[#E1E6F0]" />
-        )}
-        <div className="space-y-0.5">
-          {collections.length === 0 ? (
-            !isCollapsed ? (
-              <div className="px-2.5 py-1 text-xs text-[#8A94A6] italic">
-                No collections yet
-              </div>
-            ) : null
-          ) : (
-            collections.map((col, idx) => {
-              const pastelColors = [
-                "text-purple-600 bg-purple-50",
-                "text-rose-600 bg-rose-50",
-                "text-blue-600 bg-blue-50",
-                "text-amber-600 bg-amber-50",
-                "text-emerald-600 bg-emerald-50",
-              ];
-              const colorClass = pastelColors[idx % pastelColors.length];
-              return (
-                <NavLink
-                  key={col.id}
-                  to={`/collections/${col.id}`}
-                  onClick={onItemClick}
-                  title={col.name}
-                  className={({ isActive }) =>
-                    `group flex items-center ${isCollapsed ? "justify-center px-2" : "justify-between px-2.5"} py-1.5 rounded-xl text-xs font-medium transition-colors ${isActive
-                      ? "active bg-[#E2E8FF] text-[#2948D8] font-semibold"
-                      : "text-[#667085] hover:bg-[#F4F6FB] hover:text-[#111827]"
-                    }`
-                  }
-                >
-                  <div className={`flex items-center ${isCollapsed ? "justify-center" : "gap-2 min-w-0"}`}>
-                    <span className={`p-1 rounded-md ${colorClass} flex-shrink-0`}>
-                      <svg
-                        className="h-3.5 w-3.5"
-                        viewBox="0 0 24 24"
-                        fill="currentColor"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        aria-hidden="true"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          d="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z"
-                        />
-                      </svg>
-                    </span>
-                    <span className={isCollapsed ? "sr-only" : "truncate"}>{col.name}</span>
-                  </div>
-                  {!isCollapsed && (
-                    <span className="ml-2 text-[11px] text-[#8A94A6] font-normal">
-                      {col.noteCount || 0}
-                    </span>
-                  )}
-                </NavLink>
-              );
-            })
-          )}
-        </div>
-      </div>
-
-      {/* Tags section */}
-      <div className="space-y-0.5">
-        {!isCollapsed ? (
-          <div className="flex items-center justify-between px-2.5">
-            <h2 className="text-[10px] font-semibold uppercase tracking-wider text-[#8A94A6]">
-              Tags
-            </h2>
-            <button
-              type="button"
-              onClick={() => {
-                setCreateTagInput("");
-                setCreateTagError(null);
-                setShowCreateTagModal(true);
-              }}
-              className="flex h-5 items-center gap-1 rounded px-1.5 text-[10px] font-medium text-[#365CF5] hover:text-[#2848D8] hover:bg-[#EEF3FF]"
-              aria-label="Create tag"
-              title="Create tag"
-            >
-              <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-              </svg>
-              <span>New</span>
-            </button>
-          </div>
-        ) : (
-          <div className="my-1 border-t border-[#E1E6F0]" />
-        )}
-        <div className="space-y-0.5">
-          {tags.length === 0 ? (
-            !isCollapsed ? (
-              <div className="px-2.5 py-1 text-xs text-[#8A94A6] italic">
-                No tags yet
-              </div>
-            ) : null
-          ) : (
-            tags.map((tag) => (
-              <NavLink
-                key={tag.id}
-                to={`/tags/${tag.id}`}
-                onClick={onItemClick}
-                title={`#${tag.name}`}
-                className={({ isActive }) =>
-                  `group flex items-center ${isCollapsed ? "justify-center px-2" : "justify-between px-2.5"} py-1.5 rounded-xl text-xs font-medium transition-colors ${isActive
-                    ? "active bg-[#E2E8FF] text-[#2948D8] font-semibold"
-                    : "text-[#667085] hover:bg-[#F4F6FB] hover:text-[#111827]"
-                  }`
-                }
-              >
-                <div className={`flex items-center ${isCollapsed ? "justify-center" : "gap-2 min-w-0"}`}>
-                  <span className="text-[#365CF5] font-bold text-xs">
-                    #
-                  </span>
-                  <span className={isCollapsed ? "sr-only" : "truncate"}>{tag.name}</span>
-                </div>
-                {!isCollapsed && (
-                  <span className="ml-2 text-[11px] text-[#8A94A6] font-normal">
-                    {tag.noteCount || 0}
-                  </span>
-                )}
-              </NavLink>
-            ))
-          )}
-        </div>
-      </div>
-
-      {/* Settings & Trash navigation links */}
+      {/* Trash bottom utility link (Settings & Logout are in footer below) */}
       <div className="pt-2 border-t border-[#E1E6F0] space-y-0.5">
-        <NavLink
-          to="/settings"
-          onClick={onItemClick}
-          title={isCollapsed ? "Settings" : undefined}
-          className={({ isActive }) =>
-            `group flex items-center ${isCollapsed ? "justify-center px-2" : "gap-2.5 px-2.5"} py-2 rounded-xl text-xs font-medium transition-colors ${isActive
-              ? "active bg-[#E2E8FF] text-[#2948D8] font-semibold"
-              : "text-[#667085] hover:bg-[#F4F6FB] hover:text-[#111827]"
-            }`
-          }
-        >
-          <NavIcon name="Settings" />
-          <span className={isCollapsed ? "sr-only" : ""}>Settings</span>
-        </NavLink>
-
         <NavLink
           to="/trash"
           onClick={onItemClick}
@@ -696,7 +607,7 @@ export default function AppLayout() {
           className={({ isActive }) =>
             `group flex items-center ${isCollapsed ? "justify-center px-2" : "gap-2.5 px-2.5"} py-2 rounded-xl text-xs font-medium transition-colors ${isActive
               ? "active bg-[#E2E8FF] text-[#2948D8] font-semibold"
-              : "text-[#667085] hover:bg-[#F4F6FB] hover:text-[#111827]"
+              : "text-[#344054] hover:bg-[#F1F4F9] hover:text-[#111827]"
             }`
           }
         >
@@ -713,7 +624,7 @@ export default function AppLayout() {
       {logoutError && !isCollapsed && (
         <div
           role="alert"
-          className="rounded-md bg-rose-50 p-2 text-xs text-rose-800 border border-rose-200"
+          className="rounded-md bg-rose-50 p-2 text-xs text-rose-700 border border-rose-200"
         >
           {logoutError}
         </div>
@@ -723,7 +634,7 @@ export default function AppLayout() {
         <>
           <NavLink
             to="/settings"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#6554D9] text-xs font-bold text-white hover:opacity-85 transition-opacity"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#6554D9] text-xs font-bold text-white hover:opacity-90 transition-opacity"
             title={`Account Settings (${user?.name || user?.email || "User"})`}
             aria-label="Account Settings"
           >
@@ -733,7 +644,7 @@ export default function AppLayout() {
             type="button"
             onClick={handleLogoutAttempt}
             disabled={isLoggingOut}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#DCE3EF] bg-white text-[#667085] hover:text-[#111827] hover:bg-[#F4F6FB] shadow-2xs transition-colors"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#DCE3EF] bg-white text-[#667085] hover:text-[#111827] hover:bg-[#F1F4F9] shadow-2xs transition-colors"
             aria-label="Log out of MyNotes"
             title={isLoggingOut ? "Signing out…" : "Log out"}
           >
@@ -746,7 +657,7 @@ export default function AppLayout() {
         <div className="flex items-center justify-between gap-2.5">
           <NavLink
             to="/settings"
-            className="flex items-center gap-2 min-w-0 group hover:opacity-85 transition-opacity"
+            className="flex items-center gap-2 min-w-0 group hover:opacity-90 transition-opacity"
             title="Account Settings"
           >
             <div
@@ -756,10 +667,10 @@ export default function AppLayout() {
               {user?.name ? user.name.charAt(0).toUpperCase() : (user?.email ? user.email.charAt(0).toUpperCase() : "U")}
             </div>
             <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-[#111827] group-hover:text-[#365CF5]" title={user?.name || user?.email || "User"}>
-                {user?.name || user?.displayName || user?.email || "Signed in"}
+              <p className="truncate text-xs font-medium text-[#111827] group-hover:text-[#365CF5]" title={getSafeProfileLabel(user, "Account")}>
+                {getSafeProfileLabel(user, "Account")}
               </p>
-              <p className="text-[10px] text-[#8A94A6]">Settings</p>
+              <p className="text-[10px] text-[#667085]">Settings</p>
             </div>
           </NavLink>
 
@@ -767,7 +678,7 @@ export default function AppLayout() {
             type="button"
             onClick={handleLogoutAttempt}
             disabled={isLoggingOut}
-            className="inline-flex flex-shrink-0 items-center gap-1 rounded-lg border border-[#DCE3EF] bg-white px-2 py-1 text-xs font-medium text-[#374151] shadow-2xs hover:bg-[#F4F6FB] hover:text-[#111827] focus-visible:outline-2 focus-visible:outline-[#A5B4FC] disabled:opacity-60 transition-colors"
+            className="inline-flex flex-shrink-0 items-center gap-1 rounded-lg border border-[#DCE3EF] bg-white px-2 py-1 text-xs font-medium text-[#374151] shadow-2xs hover:bg-[#F1F4F9] hover:text-[#111827] focus-visible:outline-2 focus-visible:outline-[#365CF5] disabled:opacity-60 transition-colors"
             aria-label="Log out of MyNotes"
           >
             {isLoggingOut ? "Signing out…" : "Log out"}
@@ -790,8 +701,8 @@ export default function AppLayout() {
         title={isCollapsed ? `Workspace: ${activeWorkspace?.name || "Default Workspace"}` : undefined}
         className={
           isCollapsed
-            ? "flex h-8 w-8 items-center justify-center rounded-lg border border-[#E1E6F0] bg-white text-[#667085] shadow-2xs hover:border-[#CBD5E1] hover:bg-[#F4F6FB] hover:text-[#111827] transition-colors"
-            : "w-full flex items-center justify-between gap-2 rounded-xl border border-[#E1E6F0] bg-white px-2.5 py-1.5 text-left text-xs shadow-2xs hover:border-[#CBD5E1] hover:bg-[#F4F6FB] transition-colors focus-visible:outline-2 focus-visible:outline-[#A5B4FC]"
+            ? "flex h-8 w-8 items-center justify-center rounded-lg border border-[#E1E6F0] bg-white text-[#667085] shadow-2xs hover:border-[#CBD5E1] hover:bg-[#F1F4F9] hover:text-[#111827] transition-colors"
+            : "w-full flex items-center justify-between gap-2 rounded-xl border border-[#E1E6F0] bg-white px-2.5 py-1.5 text-left text-xs shadow-2xs hover:border-[#CBD5E1] hover:bg-[#F1F4F9] transition-colors focus-visible:outline-2 focus-visible:outline-[#365CF5]"
         }
       >
         <div className={`flex items-center ${isCollapsed ? "justify-center" : "gap-2 min-w-0"}`}>
@@ -812,7 +723,7 @@ export default function AppLayout() {
           )}
         </div>
         {!isCollapsed && (
-          <svg className={`h-3.5 w-3.5 flex-shrink-0 text-[#8A94A6] transition-transform ${isWorkspaceMenuOpen ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          <svg className={`h-3.5 w-3.5 flex-shrink-0 text-[#667085] transition-transform ${isWorkspaceMenuOpen ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
           </svg>
         )}
@@ -1147,7 +1058,7 @@ export default function AppLayout() {
                   <span className="block text-sm font-bold tracking-tight text-[#111827] leading-tight">
                     MyNotes
                   </span>
-                  <span className="block text-[11px] text-[#8A94A6] truncate">
+                  <span className="block text-[11px] text-[#667085] truncate">
                     {activeWorkspace?.name || "Personal Workspace"}
                   </span>
                 </div>
@@ -1157,7 +1068,7 @@ export default function AppLayout() {
                 onClick={toggleSidebarCollapsed}
                 aria-label="Collapse sidebar"
                 title="Collapse sidebar (Ctrl+B)"
-                className="rounded-lg p-1.5 text-[#667085] hover:text-[#111827] hover:bg-[#F4F6FB] transition-colors"
+                className="rounded-lg p-1.5 text-[#667085] hover:text-[#111827] hover:bg-[#F1F4F9] transition-colors"
               >
                 <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M18.75 19.5l-7.5-7.5 7.5-7.5m-6 15L5.25 12l7.5-7.5" />
@@ -1272,7 +1183,7 @@ export default function AppLayout() {
                   type="button"
                   onClick={closeDrawer}
                   aria-label="Close navigation menu"
-                  className="rounded-lg p-1.5 text-[#667085] hover:bg-[#F4F6FB] hover:text-[#111827] focus-visible:outline-2 focus-visible:outline-[#A5B4FC]"
+                  className="rounded-lg p-1.5 text-[#667085] hover:bg-[#F1F4F9] hover:text-[#111827] focus-visible:outline-2 focus-visible:outline-[#365CF5]"
                 >
                   <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -1356,7 +1267,7 @@ export default function AppLayout() {
                   type="text"
                   maxLength={80}
                   autoFocus
-                  placeholder="e.g. Placement Prep, DSA, Project Ideas"
+                  placeholder="e.g. Study, Work, Personal Projects"
                   value={createCollectionInput}
                   onChange={(e) => setCreateCollectionInput(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-[#DCE3EF] bg-white px-3 py-2 text-sm text-[#111827] focus:border-[#365CF5] focus:outline-none focus:ring-2 focus:ring-[#A5B4FC]/30"
@@ -1417,7 +1328,7 @@ export default function AppLayout() {
                     type="text"
                     maxLength={TAG_LIMITS.MAX_NAME_LENGTH}
                     autoFocus
-                    placeholder="e.g. interview, revision, bug"
+                    placeholder="e.g. important, reference, follow-up"
                     value={createTagInput}
                     onChange={(e) => setCreateTagInput(e.target.value)}
                     className="w-full rounded-xl border border-[#DCE3EF] bg-white pl-7 pr-3 py-2 text-sm text-[#111827] focus:border-[#365CF5] focus:outline-none focus:ring-2 focus:ring-[#A5B4FC]/30"
@@ -1459,23 +1370,8 @@ export default function AppLayout() {
       {/* Main Content Area */}
       <div className={`flex-1 flex flex-col min-w-0 transition-[padding] duration-200 ease-in-out ${isSidebarCollapsed ? "md:pl-16" : "md:pl-60"}`}>
         {/* Page Top Header */}
-        <header className="h-14 border-b border-[#E6EAF2] bg-white px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-10 transition-colors">
-          <div className="min-w-0 flex-1 flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={toggleSidebarCollapsed}
-              aria-label={isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-              title={isSidebarCollapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}
-              className="hidden md:inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#DCE3EF] bg-white text-[#667085] hover:text-[#111827] hover:bg-[#F4F6FB] shadow-2xs transition-colors flex-shrink-0"
-            >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                {isSidebarCollapsed ? (
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
-                ) : (
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M18.75 19.5l-7.5-7.5 7.5-7.5m-6 15L5.25 12l7.5-7.5" />
-                )}
-              </svg>
-            </button>
+        <header className="h-14 border-b border-[#E6EAF2] bg-white px-4 sm:px-6 flex items-center justify-between gap-4 md:sticky md:top-0 z-10 transition-colors">
+          <div className="min-w-0 flex-1">
             <PageHeader title={metadata.title} description={metadata.description} />
           </div>
 
@@ -1507,19 +1403,6 @@ export default function AppLayout() {
               </div>
             </form>
 
-            {/* Notification bell icon */}
-            <button
-              type="button"
-              className="relative rounded-xl border border-[#DCE3EF] bg-white p-2 text-[#667085] hover:text-[#111827] hover:bg-[#F4F6FB] shadow-2xs transition-colors"
-              title="Notifications"
-              aria-label="Notifications"
-            >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0" />
-              </svg>
-              <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#D14343] ring-2 ring-white" />
-            </button>
-
             {/* User Profile Pill Avatar */}
             <Link
               to="/settings"
@@ -1527,10 +1410,10 @@ export default function AppLayout() {
               title="Profile & Settings"
             >
               <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[#6554D9] text-[11px] font-bold text-white shadow-2xs">
-                {user?.name ? user.name.charAt(0).toUpperCase() : (user?.email ? user.email.charAt(0).toUpperCase() : "U")}
+                {(getSafeProfileLabel(user, "") || user?.email || "A").charAt(0).toUpperCase()}
               </div>
               <span className="text-xs font-semibold text-[#111827] group-hover:text-[#365CF5] max-w-[90px] truncate">
-                {user?.name || user?.email?.split('@')[0] || "User"}
+                {getSafeProfileLabel(user, "Account")}
               </span>
               <svg className="h-3 w-3 text-[#8A94A6]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
@@ -1543,11 +1426,209 @@ export default function AppLayout() {
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex-1 w-full max-w-7xl mx-auto px-3.5 sm:px-6 py-4 sm:py-5 focus:outline-hidden"
+          className="flex-1 w-full max-w-7xl mx-auto px-3.5 sm:px-6 py-4 sm:py-5 pb-20 md:pb-6 focus:outline-hidden"
         >
           <Outlet context={{ insideAppLayout: true, editorDirty, setEditorDirty, setEditorSaving }} />
         </main>
       </div>
+
+      {/* Mobile Bottom Navigation Bar (5 thumb-friendly targets >= 44px) */}
+      <nav
+        aria-label="Mobile Bottom Navigation"
+        className="md:hidden fixed inset-x-0 bottom-0 z-30 border-t border-[#E6EAF2] bg-white/95 backdrop-blur-xs px-2 py-1 shadow-lg"
+      >
+        <div className="grid grid-cols-5 items-center gap-1 max-w-md mx-auto">
+          <NavLink
+            to="/dashboard"
+            className={({ isActive }) =>
+              `flex flex-col items-center justify-center min-h-[44px] rounded-xl px-1 text-[11px] font-medium transition-colors ${
+                isActive ? "text-[#365CF5] bg-[#EEF3FF] font-semibold" : "text-[#667085] hover:text-[#111827]"
+              }`
+            }
+          >
+            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+            </svg>
+            <span>Home</span>
+          </NavLink>
+
+          <NavLink
+            to="/tasks"
+            className={({ isActive }) =>
+              `flex flex-col items-center justify-center min-h-[44px] rounded-xl px-1 text-[11px] font-medium transition-colors ${
+                isActive ? "text-[#365CF5] bg-[#EEF3FF] font-semibold" : "text-[#667085] hover:text-[#111827]"
+              }`
+            }
+          >
+            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span>Tasks</span>
+          </NavLink>
+
+          <button
+            type="button"
+            onClick={handleOpenQuickSheet}
+            aria-label="Quick add task or revision"
+            className="flex flex-col items-center justify-center min-h-[44px] rounded-xl bg-[#365CF5] text-white px-2 text-[11px] font-semibold shadow-xs hover:bg-[#2848D8] active:bg-[#1E40AF] transition-colors"
+          >
+            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+            </svg>
+            <span>Quick</span>
+          </button>
+
+          <NavLink
+            to="/revision"
+            className={({ isActive }) =>
+              `flex flex-col items-center justify-center min-h-[44px] rounded-xl px-1 text-[11px] font-medium transition-colors ${
+                isActive ? "text-[#365CF5] bg-[#EEF3FF] font-semibold" : "text-[#667085] hover:text-[#111827]"
+              }`
+            }
+          >
+            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+            </svg>
+            <span>Revision</span>
+          </NavLink>
+
+          <button
+            type="button"
+            onClick={openDrawer}
+            aria-label="More navigation"
+            className="flex flex-col items-center justify-center min-h-[44px] rounded-xl px-1 text-[11px] font-medium text-[#667085] hover:text-[#111827] transition-colors"
+          >
+            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+            </svg>
+            <span>More</span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Mobile Quick-Add Bottom Sheet */}
+      {isQuickSheetOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Quick add discipline item"
+          className="md:hidden fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-md rounded-t-2xl bg-white p-5 shadow-2xl border-t border-[#E6EAF2] space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-[#111827]">Quick Add</h2>
+              <button
+                type="button"
+                onClick={() => setIsQuickSheetOpen(false)}
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#667085] hover:bg-[#F4F6FB]"
+                aria-label="Close quick add"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#F4F6FB] border border-[#E6EAF2]">
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickSheetMode("task");
+                  setQuickSheetError(null);
+                }}
+                className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors ${
+                  quickSheetMode === "task" ? "bg-white text-[#365CF5] shadow-2xs" : "text-[#667085]"
+                }`}
+              >
+                Task / Habit
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickSheetMode("revision");
+                  setQuickSheetError(null);
+                }}
+                className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors ${
+                  quickSheetMode === "revision" ? "bg-white text-[#365CF5] shadow-2xs" : "text-[#667085]"
+                }`}
+              >
+                Revision (+3d)
+              </button>
+            </div>
+
+            <form onSubmit={handleQuickSheetSubmit} className="space-y-3">
+              <input
+                type="text"
+                value={quickSheetTitle}
+                onChange={(e) => setQuickSheetTitle(e.target.value)}
+                placeholder={
+                  quickSheetMode === "task"
+                    ? "e.g. Enter a task or daily habit"
+                    : "e.g. Enter a topic or item to revise"
+                }
+                aria-label="Quick item title"
+                autoFocus
+                className="w-full rounded-xl border border-[#DCE3EF] bg-white px-3.5 py-2.5 text-sm text-[#111827] focus:border-[#365CF5] focus:outline-none"
+              />
+
+              {quickSheetMode === "task" ? (
+                <label className="flex items-center gap-2.5 text-xs font-medium text-[#374151] min-h-[40px]">
+                  <input
+                    type="checkbox"
+                    checked={quickSheetIsRecurring}
+                    onChange={(e) => setQuickSheetIsRecurring(e.target.checked)}
+                    className="h-4 w-4 rounded border-[#DCE3EF] text-[#365CF5]"
+                  />
+                  <span>Daily recurring habit</span>
+                </label>
+              ) : (
+                <div className="space-y-2.5">
+                  <input
+                    type="text"
+                    value={quickSheetSubject}
+                    onChange={(e) => setQuickSheetSubject(e.target.value)}
+                    placeholder="Category or topic (optional)"
+                    aria-label="Revision topic"
+                    className="w-full rounded-xl border border-[#DCE3EF] bg-white px-3.5 py-2 text-xs text-[#111827] focus:border-[#365CF5] focus:outline-none"
+                  />
+                  <div className="flex items-center gap-1.5">
+                    {[3, 7, 14, 30].map((days) => (
+                      <button
+                        key={days}
+                        type="button"
+                        onClick={() => setQuickSheetIntervalDays(days)}
+                        className={`flex-1 min-h-[40px] rounded-xl text-xs font-semibold border transition-colors ${
+                          quickSheetIntervalDays === days
+                            ? "bg-[#EEF3FF] border-[#365CF5] text-[#2948D8]"
+                            : "bg-white border-[#DCE3EF] text-[#667085]"
+                        }`}
+                      >
+                        +{days}d
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {quickSheetError && (
+                <p role="alert" className="text-xs text-[#D14343] font-medium">
+                  {quickSheetError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={quickSheetSubmitting || !quickSheetTitle.trim()}
+                className="w-full min-h-[44px] rounded-xl bg-[#365CF5] text-sm font-semibold text-white hover:bg-[#2848D8] disabled:opacity-50 transition-colors"
+              >
+                {quickSheetSubmitting
+                  ? "Saving..."
+                  : quickSheetMode === "task"
+                  ? "Add Task"
+                  : `Log Revision (+${quickSheetIntervalDays}d)`}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

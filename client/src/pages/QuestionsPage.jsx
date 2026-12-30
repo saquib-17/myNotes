@@ -634,7 +634,7 @@ export default function QuestionsPage() {
           <EmptyState
             title="No questions yet"
             description="Collect important questions and track your understanding."
-            note="Click 'New Question' above to start building your placement question bank."
+            note="Click 'New Question' above to start building your question bank."
             icon={
               <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9 5.25h.008v.008H12v-.008z" />
@@ -979,13 +979,13 @@ export default function QuestionsPage() {
 
                       {/* Revealed Answer & Explanation */}
                       {isAnswerRevealed && (
-                        <div className="space-y-3 rounded-2xl bg-[#EFF6FF] border border-[#BFDBFE] p-5 animate-fade-in">
+                        <div className="space-y-3 rounded-2xl bg-[#EEF3FF] border border-[#365CF5]/20 p-5 animate-fade-in">
                           {currentQ.answer && (
                             <div>
                               <h4 className="text-xs font-bold uppercase tracking-wider text-[#182230] mb-1">
                                 {currentQ.type === "CODING" ? "Solution / Implementation" : "Answer"}
                               </h4>
-                              <p className={`text-sm text-[#182230] whitespace-pre-wrap ${currentQ.type === "CODING" ? "font-mono bg-white p-3 rounded-xl border border-[#E5E7EB] text-xs" : ""}`}>
+                              <p className={`text-sm text-[#182230] whitespace-pre-wrap ${currentQ.type === "CODING" ? "font-mono bg-white p-3 rounded-xl border border-[#E6EAF2] text-xs" : ""}`}>
                                 {currentQ.answer}
                               </p>
                             </div>
@@ -1133,7 +1133,7 @@ export default function QuestionsPage() {
                   value={formTopic}
                   onChange={(e) => setFormTopic(e.target.value)}
                   maxLength={QUESTION_LIMITS.MAX_TOPIC_LENGTH}
-                  placeholder="e.g. Arrays, Java Collections, SQL"
+                  placeholder="Category or topic (optional)"
                   disabled={isSubmittingForm}
                   className="w-full rounded-xl border border-[#DCE3EF] bg-white px-3 py-2 text-xs text-[#182230] placeholder-[#8A94A6] focus:border-[#365CF5] focus:outline-none focus:ring-1 focus:ring-[#365CF5]"
                 />
@@ -1257,7 +1257,7 @@ export default function QuestionsPage() {
                   onChange={(e) => setFormExplanation(e.target.value)}
                   maxLength={QUESTION_LIMITS.MAX_EXPLANATION_LENGTH}
                   rows={2}
-                  placeholder="Key insights, time/space complexity, or common edge cases..."
+                  placeholder="Key insights, notes, or explanation..."
                   disabled={isSubmittingForm}
                   className="w-full rounded-xl border border-[#DCE3EF] bg-white px-3 py-2 text-xs text-[#182230] placeholder-[#8A94A6] focus:border-[#365CF5] focus:outline-none focus:ring-1 focus:ring-[#365CF5]"
                 />

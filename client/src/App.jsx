@@ -26,6 +26,9 @@ import SettingsPage from "./pages/SettingsPage.jsx";
 import TrashPage from "./pages/TrashPage.jsx";
 import CollectionNotesPage from "./pages/CollectionNotesPage.jsx";
 import TagNotesPage from "./pages/TagNotesPage.jsx";
+import CalendarPage from "./pages/CalendarPage.jsx";
+import GoalsPage from "./pages/GoalsPage.jsx";
+import BudgetPage from "./pages/BudgetPage.jsx";
 import NotFoundPage from "./pages/NotFoundPage.jsx";
 import { getAppRouter } from "./routes/appRoutes.jsx";
 
@@ -56,6 +59,9 @@ export function AppRoutes() {
         <Route path="documents" element={<DocumentsPage />} />
         <Route path="tasks" element={<TasksPage />} />
         <Route path="inbox" element={<InboxPage />} />
+        <Route path="calendar" element={<CalendarPage />} />
+        <Route path="goals" element={<GoalsPage />} />
+        <Route path="budget" element={<BudgetPage />} />
         <Route path="workspaces" element={<WorkspacesPage />} />
         <Route path="revision" element={<RevisionPage />} />
         <Route path="journal" element={<JournalPage />} />

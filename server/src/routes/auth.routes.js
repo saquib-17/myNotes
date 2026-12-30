@@ -81,6 +81,8 @@ export function createAuthRouter({
     requireCsrf,
     async (req, res, next) => {
       const { email, password } = req.body || {};
+      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      customRegisterLimiter.record(clientIp);
 
       // 1. Email validation
       if (!email || typeof email !== 'string') {

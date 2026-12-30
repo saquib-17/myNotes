@@ -297,6 +297,7 @@ describe('Document Library REST API & Repository Tests (Isolated Seams)', () => 
     const documentsRouter = createDocumentsRouter({
       documentRepository: mockDocRepo,
       requireAuthMiddleware: mockRequireAuth,
+      resolveWorkspace: async () => '00000000-0000-4000-8000-000000000001',
     });
 
     app = createApp({

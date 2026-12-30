@@ -61,16 +61,26 @@ export async function resolveWorkspaceId(
   }
 
   // Fallback to active default workspace (ensuring one exists)
+  let defaultWs;
   try {
-    let defaultWs = await workspaceRepo.findDefaultWorkspaceByUserId(userId, pool);
+    defaultWs = await workspaceRepo.findDefaultWorkspaceByUserId(userId, pool);
     if (!defaultWs) {
       defaultWs = await workspaceRepo.ensureDefaultWorkspaceForUser({ userId, pool });
     }
-    const id = defaultWs?.id || null;
-    req.workspaceId = id;
-    return id;
-  } catch {
-    return null;
+  } catch (cause) {
+    const err = new Error('Unable to resolve active workspace.');
+    err.status = 500;
+    err.cause = cause;
+    throw err;
   }
+
+  if (!defaultWs?.id) {
+    const err = new Error('Unable to resolve active workspace.');
+    err.status = 500;
+    throw err;
+  }
+
+  req.workspaceId = defaultWs.id;
+  return defaultWs.id;
 }
 
